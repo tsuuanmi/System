@@ -20,7 +20,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 - With `feedback` the page writes in `projects/<project>/research/inbox/` of the Host home alone: [one new file for each press](docs/answer-research.md#the-file-of-a-press), which it never changes afterwards.
 - What was not read is "not known", never "none". A press without an answer is never "Not done".
 - A file you can edit is replaced in one step, and not when a change by someone else is seen.
-- A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. What `tailscale serve` prints, and what the page says of a fault while it runs, is logged without the login, the emails and the path of the page.
+- A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. The log leaves out the login of `allow` too, but for [the end of a page](../beside/docs/address-and-log.md#the-log).
 
 ## Find what you need
 
@@ -29,7 +29,8 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 | Write a question | [What it shows](docs/what-it-shows.md) |
 | Mend a refused Question | [`question.change`](../api/docs/schedules.md#change-a-question) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
-| Read the row's log | [The row](docs/settings.md) |
+| Know what the row starts | [The row](docs/settings.md) |
+| Read the row's log | [The log](../beside/docs/address-and-log.md#the-log) |
 | Answer Research on the page | [Answer Research](docs/answer-research.md) |
 | See who can press | [Who can reach it](docs/who-can-reach-it.md) |
 | Start it by hand | [Run it by hand](docs/run-by-hand.md) |
@@ -42,7 +43,7 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `allow` | none | The one Tailscale login that is answered |
-| `serve` | none | Gives the page [its address](docs/settings.md#the-address) |
+| `serve` | none | Gives the page [its address](../beside/docs/address-and-log.md#the-address) |
 | `serve.https` | none | The port of the address, needed with `serve` |
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |

@@ -152,7 +152,13 @@ test('project.add and topic.add make what project.list and todo.add know at once
   assert.match(readFileSync(join(home, 'projects', 'shop', 'project.yml'), 'utf8'), /ann@example\.com/, 'the file keeps what was given')
   assert.deepEqual(readdirSync(join(home, 'projects', 'shop')), ['project.yml'], 'the list of a Project is no file')
   const tasks = memoryTasks()
-  const writes = listWrites(home, home, { facts: () => ({ works: [], accounts: [], projects: [] }) }, () => tasks)
+  const writes = listWrites(
+    home,
+    home,
+    { facts: () => ({ works: [], accounts: [], projects: [] }) },
+    () => tasks,
+    async () => {},
+  )
   assert.equal((await writes['todo.add'](operations['todo.add'].params.parse({ project: 'shop', id: 'one', title: 'T', when: 'now' }))).item.id, 'one')
   // A topic that only a Question names has no file yet, and a workspace may have no notes yet.
   assert.deepEqual(topic(home, 'garden', 'water', 'Water: ann@example.com # 1'), { project: 'garden', topic: 'water', title: 'Water: [email] # 1' })

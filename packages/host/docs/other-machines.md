@@ -22,7 +22,7 @@ The Host sees the name and not the way it came. **So an SSH key with the name of
 
 ## A read-only session
 
-A `read-only` token and a key with `--read-only` need no row here and name no machine: the Host is told that the session only reads, and holds it to [those operations](../../mcp/docs/connect-a-client.md#modes). It gets every work list as if nothing had been asked or answered, in the way of [another Project](../../../docs/operations/coordinator-notes.md#from-another-device).
+A `read-only` token and a key with `--read-only` need no row here and name no machine: the Host is told that the session only reads, and holds it to [those operations](../../mcp/docs/connect-a-client.md#modes). It gets every work list as if nothing had been asked or answered and no item had a goal, in the way of [another Project](../../../docs/operations/coordinator-notes.md#from-another-device).
 
 ## When the settings hold
 
@@ -38,7 +38,7 @@ A research result, with `research.change`, by the rules of the Host's own client
 
 ## Whose notes a machine gets
 
-[Keep a project's notes](../../../docs/operations/coordinator-notes.md#from-another-device) says which devices get the notes of a Project, its questions to the operator and the answers.
+[Keep a project's notes](../../../docs/operations/coordinator-notes.md#from-another-device) says which devices get the notes of a Project, its questions to the operator and the answers, and its goals.
 
 ## What a machine may not submit
 

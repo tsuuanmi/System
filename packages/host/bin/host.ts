@@ -14,11 +14,11 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
-import type { Beside } from '@system/ui/beside'
+import type { Beside } from '@system/beside'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
-import { handlers, listReads, mountedOf } from '../src/handlers.ts'
+import { goals, handlers, listReads, mountedOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { approvedLists } from '../src/items.ts'
@@ -237,6 +237,7 @@ const machines = {
   lists: listReads(ctx, ROOT, settingsStatus),
   work: ctx.work,
   tasks: () => mountedOf(ctx)('tasks'),
+  requireGoal: goals(ctx),
   home,
   root: ROOT,
   config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),

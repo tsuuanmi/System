@@ -395,6 +395,11 @@ export const todoFields = {
   when: slug,
   works: z.array(workId).optional(),
   pulls: pullNumbers.optional(),
+  /** A direction of a Project, as `direction.list` names both. */
+  goal: z
+    .string()
+    .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*\/[^/\r\n]+$/, 'not <project>/<direction>, as direction.list, on the machine of the Host, names both')
+    .optional(),
   waits_for: slug.optional(),
   waits_until: z.iso.date().optional(),
   release: z
@@ -423,6 +428,7 @@ export const todoSet = z
     pulls: z.array(z.number()),
     /** A text that no operation takes: a stored change may have it, and it gives no state. */
     waiting: z.string(),
+    goal: z.string(),
     waits_for: z.string(),
     waits_until: z.string(),
     release: z.string(),
@@ -471,6 +477,12 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
+  goal: z
+    .union([todoFields.goal.unwrap(), z.literal('')])
+    .optional()
+    .describe(
+      'The goal of the operator that it is for: a direction that direction.list gives, as <project>/<direction>, of this Project or another. Leave it out where none fits; never guess one. One that is not there is refused. A device sets and is given only those of the Projects whose notes the settings give it. Empty for none.',
+    ),
   waits_for: z
     .union([todoFields.waits_for.unwrap(), z.literal('')])
     .optional()
@@ -885,7 +897,7 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, stalled when it is in progress and nothing goes on, byHand when that state rests on words written in the list (doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
+      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, stalled when it is in progress and nothing goes on, byHand when that state rests on words written in the list (doing or done), goal with the direction that it is for, as <project>/<direction>, found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both, and a goal, only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
       'A page covers 50 items of the list unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests in each repository, those of the page and of the items that it waits for, for at most 10 seconds each; nothing is stored.',
     read: true,
@@ -907,6 +919,8 @@ export const operations = {
               byHand: z.enum(['doing', 'done']).optional(),
               /** The day System found it by itself, as the list has it. */
               found: todoFields.found,
+              /** Also when the direction is no longer there. */
+              goal: todoFields.goal,
               /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list. With `release` the latest of its commit, its merges and the ends of its Works. */
               doneAt: z.string().optional(),
               /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */

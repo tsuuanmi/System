@@ -12,12 +12,12 @@ import { test, type TestContext } from 'node:test'
 import { until } from '../../host/tests/support/wait.ts'
 import { perform, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import type { Beside } from '@system/ui/beside'
+import type { Beside } from '@system/beside'
 import { deviceOf } from '../src/http.ts'
 import { apply, rowConfig } from '../src/row.ts'
 import { connect, INITIALIZE, post } from './support/client.ts'
 
-const STAND_IN = join(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
+const STAND_IN = join(import.meta.dirname, '..', '..', 'beside', 'tests', 'support', 'tailscale.ts')
 const sha = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`
 const TOKENS = { phone: 'invented-token-of-the-phone', laptop: 'invented-token-of-the-laptop', old: 'invented-token-past-its-day' }
 const device = (name: keyof typeof TOKENS, mode: string, until = '2999-12-31') => ({ name, mode, token: sha(TOKENS[name]), until })

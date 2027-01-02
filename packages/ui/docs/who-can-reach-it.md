@@ -6,7 +6,7 @@ covers: [packages/ui/src/peer.ts, packages/ui/src/server.ts, packages/ui/src/rea
 
 Read this before you turn on `schedules`, `logins` or `feedback`. These can read the page and press on it:
 
-- **Every process of the page's user.** On the port of the row it first needs [the path](settings.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then read the Questions, the reports and the directions of research of every Project.**
+- **Every process of the page's user.** On the port of the row it first needs [the path](../../beside/docs/address-and-log.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then read the Questions, the reports and the directions of research of every Project.**
 - **`tailscaled` run as that user,** and what it passes on. In userspace networking a device of your tailnet reaches every port of 127.0.0.1 with headers of its choosing, where your tailnet's access rules let it; with `serve` it also needs the path. A SOCKS5 or HTTP proxy of such a `tailscaled` lets other users act on your tailnet as this machine: run none on a shared machine.
 - **Root,** and whoever holds a device signed in to the allowed login, or controls that account or the tailnet.
 
@@ -32,6 +32,6 @@ On another system there is no guard: any process of any user can connect and sen
 
 An address that outlives the page can be taken over: another user of the machine listens on the port and serves a page of the same origin, whose script lives on when the real page is back, and reads what you paste. With `serve` this is left:
 
-- the moment between the end of the page and the end of `tailscale serve`, and [the cases in which that one stays](settings.md#the-address);
+- the moment between the end of the page and the end of `tailscale serve`, and [the cases in which that one stays](../../beside/docs/address-and-log.md#the-address);
 - a proxy of your own, such as one made with `--bg`, that serves the same address or points at the page's port. Turn each off;
 - a script left in a browser while such a proxy served the same address. Give `serve.https` a port that no proxy of yours ever served, or, in each browser that opened the address, close every tab and installed app of it and then clear its data and cached files.

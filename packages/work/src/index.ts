@@ -2204,7 +2204,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (client?.machine && /^(schedule|reports|flow)\//.test(params.key ?? ''))
       throw new ApiError(
         'refused',
-        'key: a key that begins with schedule/, reports/ or flow/ is one that a program of the Host makes, and no other machine may give it; give another key, or none, then send this request again',
+        'key: no other machine may give a key that begins with schedule/, reports/ or flow/: a program of the Host makes those with schedule/ and flow/, and stored Works have those with reports/; give another key, or none, then send this request again',
       )
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
