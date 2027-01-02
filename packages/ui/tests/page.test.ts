@@ -7140,7 +7140,7 @@ test('the list of Goals keeps its place: a press on a row brings no other row in
       await one.settle()
       return brought.splice(0).length
     }
-    return { one, read, row, brought }
+    return { one, shown, read, row, brought }
   }
   const shut = (html: string) => /<details data-note="done [^"]*">/.test(html)
   // It ends: the row of those done opens for it, and it is brought into view.
@@ -7166,7 +7166,14 @@ test('the list of Goals keeps its place: a press on a row brings no other row in
     1,
   )
   assert.deepEqual([marked(moves.one), titles(moves.one.byId('view').innerHTML).length], [['task-shop/T3'], 40])
+  // Nor does it after a poll that brought nothing new, which draws nothing.
   const pressed = await open()
+  Object.assign(pressed.shown, { reading: true })
+  pressed.one.press({ now: '1' })
+  await pressed.one.settle()
+  const [asked, before] = [pressed.one.views(), pressed.one.byId('view').innerHTML]
+  await pressed.one.later()
+  assert.deepEqual([pressed.one.views(), pressed.one.byId('view').innerHTML === before], [asked + 1, true])
   pressed.brought.length = 0
   const view = pressed.one.byId('view')
   let html = view.innerHTML
@@ -7180,6 +7187,24 @@ test('the list of Goals keeps its place: a press on a row brings no other row in
   assert.equal(await away.read(ended, 900), 0)
   away.row.top = 100
   assert.equal(await away.read(ended, 100), 0)
+  // A Topic that a read takes from its goal stands under its Project then, marked and brought into view.
+  const shown = withGoals()
+  const topic = await page(shown, { hash: topicAt('shop', 'old') })
+  topic.turn(false)
+  assert.match(innerOf(topic.byId('view').innerHTML), /id="task-shop\/runs"[\s\S]*id="topic-shop\/old"/)
+  let [top, brought] = [100, 0]
+  const box = (top: number, height: number) => ({ top, height, bottom: top + height })
+  Object.assign(topic.byId('lane-goals'), { getBoundingClientRect: () => box(0, 500) })
+  Object.assign(topic.byId('topic-shop/old'), { getBoundingClientRect: () => box(top, 38), scrollIntoView: () => brought++ })
+  const goal = shown.learning.research.directions[1]
+  goal.topics = goal.topics.filter((key: string) => key !== 'shop/old')
+  const draws = topic.byId('view')
+  let drawn = draws.innerHTML
+  Object.defineProperty(draws, 'innerHTML', { configurable: true, get: () => drawn, set: (to: string) => ((drawn = to), (top = 900)) })
+  topic.press({ now: '1' })
+  await topic.settle()
+  assert.doesNotMatch(innerOf(drawn), /id="task-shop\/runs"/)
+  assert.deepEqual([marked(topic), brought], [['topic-shop/old'], 1])
 })
 
 test('the focus on a link beside the list stays there over a read, also where a row of the list has the same address', async () => {
