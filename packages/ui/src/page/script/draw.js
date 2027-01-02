@@ -54,8 +54,9 @@ const draw = () => {
   if (!own(V, r)) r = 'home'
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
-  // A Topic, a direction or a product that is a page of its own on a phone names its Project itself.
-  $('pj').innerHTML = !wide() && (r === 'research' ? openIn(places()).x : r === 'operations' && productAt()) ? '' : projectBar()
+  // What is a page of its own on a phone names its Project itself.
+  const one = !wide() && (r === 'goals' ? openIn(places()) : r === 'operations' && { x: productAt() })
+  $('pj').innerHTML = one?.x || one?.task ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
   lanes = []
@@ -71,13 +72,8 @@ const draw = () => {
   bars()
   dims()
   fade()
-  if (bringRow)
-    $('view')
-      .querySelector(`a[href="${CSS.escape(bringRow)}"]`)
-      ?.scrollIntoView?.({ block: 'nearest' })
-  bringRow = undefined
   // The question stands beside the list of Home, with no dialog over it there.
-  if (wide() && shownAsk && $('dlg').open) $('dlg').close()
+  if (wide() && r === 'home' && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1
@@ -85,7 +81,7 @@ const draw = () => {
     // The place in a field where the operator writes.
     if (tagName === 'TEXTAREA') back.setSelectionRange?.(selectionStart, selectionEnd)
   }
-  sync()
+  if (r === 'goals' && P && !P.begun && openIn(places()).task) readWorks(P)
   if (want) bring()
   spot()
 }

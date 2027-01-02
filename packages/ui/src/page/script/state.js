@@ -4,7 +4,7 @@ LIST.addEventListener('change', () => draw())
 const wide = () => !LIST.matches
 
 // Where the report of a Topic has its contents in a column beside it.
-const BROAD = matchMedia('(min-width:1320px)')
+const BROAD = matchMedia('(min-width:1100px)')
 BROAD.addEventListener('change', () => draw())
 
 // What was chosen and unfolded on the pages.
@@ -15,18 +15,27 @@ const S = {
   // What was chosen on Home, what stands beside its list by itself, and the address that each other page was left at.
   at: undefined,
   first: '',
+  // The goal that stands beside the list by itself, by its row.
+  goal: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,
   // What was typed and not sent, by its field, the Project chosen for a new direction, the answered result whose buttons are back, and
-  // what became of the last press on each thing of Research that did not go through or has no answer yet.
+  // what became of the last press on each thing of research that did not go through or has no answer yet.
   draft: {},
   into: '',
   change: undefined,
   told: {},
 }
 
-// The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.
+// The calendar of the questions; and the address of a page that is no more, which leads to the same thing in its new place.
+const ASKS = '#operations?schedule',
+  renewed = () => {
+    const to = location.hash.replace(/^#research\?questions$/, ASKS).replace(/^#(?:(?:research|tasks)(?=\?|$)|(?=\?task=))/, '#goals')
+    if (to !== location.hash) history.replaceState(history.state, '', to)
+  }
+
+// The address is the view and, after "?task=", the Project and ID of the task that is open. The one of a Topic is in topics.js, that of a goal in goals.js.
 const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
 const named0 = (hash = location.hash) => {
   const m = /\?task=([^/]*)\/(.*)$/.exec(hash)

@@ -16,7 +16,7 @@ Without `logins`, whoever can write `.credentials.yaml`: the processes of the Ho
 
 What such a press can do is [bounded by the check](../src/logins.ts): it shows no stored login, though it can ask the website with those of the other Accounts, and stores only one that the website takes and that is of no other known Account. **But where no `email` is declared, and for Muse, it can put in the login of a stranger**, who then reads the text of each Task that the Account gets. Declare the `email` of each ChatGPT and Gemini Account; for Muse the page only says that it is another person than before.
 
-## Who can answer Research
+## Who can answer research
 
 Without `feedback`, whoever can write the files of `research/` of a Project in the Host home. **With it, also everyone who can read the page and press on it**, by the same guards as a login: the HTTPS origin of the address and the token of this start of the page. A file says `by: dashboard`, not which of these pressed. With or without it, a session on the Host's machine can leave one with [`research.say`](../../research/docs/directions.md), which says `by: session`.
 

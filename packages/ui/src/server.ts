@@ -1,7 +1,7 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
  * the last good view in memory. It writes in two cases: it stores the login of a website Account that the
- * website took, when it was given `logins`, and keeps what the operator answers on Research as a file, when it was given
+ * website took, when it was given `logins`, and keeps what the operator answers on research as a file, when it was given
  * `feedback` with `schedules`. It takes either only with a login to allow and a Unix socket or, on Linux, a port:
  * with a login to allow, a port there answers only connections of the page's own user. `bin/ui.ts` gives it these on a port only for the row, which
  * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
@@ -39,7 +39,7 @@ export interface Options {
   schedules?: Schedules
   /** Checks a pasted login of a website Account and stores it. */
   logins?: Logins
-  /** Keeps what the operator answers on Research; only with `schedules`, which shows it. */
+  /** Keeps what the operator answers on research; only with `schedules`, which shows it. */
   feedback?: FeedbackPresses
   now?: () => number
   readMs?: number

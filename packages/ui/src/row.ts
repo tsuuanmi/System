@@ -22,7 +22,7 @@ export interface Config {
   schedules?: true
   /** Whether the page takes a pasted login of a website Account and stores it. */
   logins?: true
-  /** Whether the page keeps what the operator answers on Research, with `schedules` alone. */
+  /** Whether the page keeps what the operator answers on research, with `schedules` alone. */
   feedback?: true
   serve?: Serve
 }

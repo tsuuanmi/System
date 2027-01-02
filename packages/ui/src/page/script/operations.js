@@ -66,9 +66,7 @@ const limitRow = (p, m) => {
     dim(m.how) +
       dim(isOpen(m) && m.why && `Not known: ${m.why}`) +
       lately(m) +
-      (task
-        ? `<p><a href="#tasks?task=${e(encodeURIComponent(task.project))}/${e(encodeURIComponent(task.id))}">${e(wholeName(task.title))}</a></p>`
-        : '') || none('Nothing more is known.'),
+      (task ? `<p><a href="${e(taskTo(task))}">${e(wholeName(task.title))}</a></p>` : '') || none('Nothing more is known.'),
   )
 }
 
@@ -110,23 +108,38 @@ const productHtml = (p, h) => {
   return `<p class="${colour}">${when}</p>${limits && stops ? `<div class="halves">${limits}${stops}</div>` : limits + stops}`
 }
 
+// The row that leads to the calendar of the questions.
+const scheduleRow = (now) => {
+  const says = asksSay(shownTopics())
+  return `<a class="it" id="schedule" href="${ASKS}"${now ? ' aria-current="true"' : ''}><span class="t">Schedule</span>${mark(['', says])}</a>`
+}
+
 const operations = () => {
   const L = products(),
+    asks = location.hash === ASKS,
     chosen = productAt(),
-    p = chosen || (wide() ? L[0] : undefined),
+    p = chosen || (wide() && !asks ? L[0] : undefined),
     files = unread0(),
-    any = D.operations?.products.length || files
+    any = D.operations?.products.length || files,
+    back = backTo({ to: '#operations', title: 'Operations' })
+  if (asks && !wide()) return `${back}<h1>Schedule</h1><div class="cols">${lane('lane-questions', 'Schedule', calendar('h2'))}</div>`
   // One product alone needs no list beside it.
-  if (L.length === 1 && !files)
-    return `<h1>Operations</h1><div class="cols">${lane('lane-product-' + L[0].key, L[0].title, `<h2 id="mid" tabindex="-1">${dot(L[0].project)}${e(L[0].title)}</h2>${productHtml(L[0], 'h3')}`, ' pane')}</div>`
+  if (L.length === 1 && !files && !asks)
+    return `<h1>Operations</h1><div class="cols">${lane('lane-product-' + L[0].key, L[0].title, `<h2 id="mid" tabindex="-1">${dot(L[0].project)}${e(L[0].title)}</h2>${productHtml(L[0], 'h3')}<div class="gap">${scheduleRow()}</div>`, ' pane')}</div>`
   if (p && !wide())
-    return `<p class="back"><a href="#operations">${svg('back')}Operations</a></p><h1>${e(p.title)}</h1><div class="cols">${lane('lane-product-' + p.key, p.title, `${p.title.toLowerCase() === p.project.toLowerCase() ? '' : `<p class="d">${whose(p.project)}</p>`}${productHtml(p, 'h2')}`)}</div>`
+    return `${back}<h1>${e(p.title)}</h1><div class="cols">${lane('lane-product-' + p.key, p.title, `${p.title.toLowerCase() === p.project.toLowerCase() ? '' : `<p class="d">${whose(p.project)}</p>`}${productHtml(p, 'h2')}`)}</div>`
   const list =
-    files +
-    (!D.operations
-      ? none('What is measured is not known: this page does not read it.')
-      : !any
-        ? none('No product is measured yet.')
-        : L.map((x) => productRow(x, p)).join(''))
-  return `<h1>Operations</h1><div class="cols${p ? ' res' : ''}">${lane('lane-products', 'Products', list)}${p ? lane('lane-product-' + p.key, p.title, `<h2 id="mid" tabindex="-1">${e(p.title)}</h2>${productHtml(p, 'h3')}`, ' pane') : ''}</div>`
+      files +
+      (!D.operations
+        ? none('What is measured is not known: this page does not read it.')
+        : !any
+          ? none('No product is measured yet.')
+          : L.map((x) => productRow(x, p)).join('')) +
+      scheduleRow(asks),
+    pane = asks
+      ? lane('lane-questions', 'Schedule', `<div class="behind"><h2 id="mid" tabindex="-1">Schedule</h2>${calendar('h3')}</div>`, ' pane')
+      : p
+        ? lane('lane-product-' + p.key, p.title, `<h2 id="mid" tabindex="-1">${e(p.title)}</h2>${productHtml(p, 'h3')}`, ' pane')
+        : ''
+  return `<h1>Operations</h1><div class="cols${pane ? ' res' : ''}">${lane('lane-products', 'Products', list)}${pane}</div>`
 }

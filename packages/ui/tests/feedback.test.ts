@@ -1,4 +1,4 @@
-/** What the operator answers on Research: presses on a server with a Host home of its own, and the files they leave there. */
+/** What the operator answers on research: presses on a server with a Host home of its own, and the files they leave there. */
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs, {
