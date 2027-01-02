@@ -28,7 +28,7 @@ An answer that breaks one of these is refused:
 - Of each of the first four outcomes a kind, a reason and a point of the outline, and of a `development` what is measured. One that rests on open points alone is left out, unless it is a `development`, which can be a trial.
 - The page as a whole, by [the reader of the dashboard](../src/learning.ts).
 
-With the parts of the program a page stays under 20,000 characters, and a report that leaves too little room for them is refused. Where there is no room, the oldest Questions leave the appendix first, then the oldest changes of the outline, and a line says how many. What the outline or a title says stands there without marks that would make a link or code of it.
+With the parts of the program a page has fewer than 30,000 characters, and a report that would make it longer is refused. The appendix, the Questions and the changes of the outline, gets what the text and the section on the way of working leave of 19,900 characters: a page with a short text stays under 20,000. Where there is no room, the oldest Questions leave the appendix first, until their list has 3,000 characters, then the oldest changes of the outline, and a line says how many. The list of the Questions has room for these 3,000 below a text of any length. What the outline or a title says stands there without marks that would make a link or code of it.
 
 ## Where it goes
 

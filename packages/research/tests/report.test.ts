@@ -447,7 +447,7 @@ test('an answer is refused for each rule that it breaks, and an insight with a f
     [answer(NOTE.replace('## Các phát hiện', '## Khác')), 'báo cáo thiếu phần "Các phát hiện" hoặc thiếu nguồn'],
     [answer(NOTE.replace('[^1]: ', '')), 'báo cáo thiếu phần "Các phát hiện" hoặc thiếu nguồn'],
     [added('từ '.repeat(3300)), /^báo cáo dài 33\d\d từ, nhiều nhất 3200$/],
-    [added('ă'.repeat(19_000)), 'trang dài hơn 20000 ký tự cùng phần cách làm và phụ lục'],
+    [added('ă'.repeat(29_000)), 'trang dài hơn 30000 ký tự cùng phần cách làm và phụ lục'],
     [answer(NOTE.replace('> [!summary]', '> ')), 'không đúng dạng ghi chú'],
     [added('%% heron %%'), form('chú thích ẩn')],
     [added('![x]'), form('nhúng')],
@@ -634,7 +634,7 @@ test('a report of 3,200 words is taken, and one more word is too many', () => {
   assert.throws(() => reportOf(ofWords(3201), BASIS), { message: 'báo cáo dài 3201 từ, nhiều nhất 3200' })
 })
 
-test('the page stays under the length of a note: the oldest questions leave it first, then the oldest changes, and it says how many', () => {
+test('the page stays under the length of a note: the oldest questions leave it first down to 3,000 characters, then the oldest changes, and it says how many', () => {
   const asked = Array.from({ length: 5000 }, (_, n) => `- Vòng ${n + 1}, P1: Which table is it?`)
   const { note } = reportOf(answer(), { ...BASIS, asked })
   assert.ok(note.length < 20_000 && note.length > 19_800, String(note.length))
@@ -645,9 +645,40 @@ test('the page stays under the length of a note: the oldest questions leave it f
   assert.doesNotMatch(reportOf(answer(), BASIS).note, /cũ hơn/)
   const changes = Array.from({ length: 500 }, (_, n) => `- 2026-12-30: change ${n} ${'x'.repeat(100)}. Lý do: y`)
   const both = reportOf(answer(), { ...BASIS, asked, changes }).note
-  const heads = /^- 5000 câu cũ hơn nằm trong hồ sơ của Topic\.\n\n## Phụ lục: thay đổi của đề cương\n\n- \d+ thay đổi cũ hơn nằm trong đề cương\.$/m
+  const heads = /^- Vòng 5000, .*\n\n## Phụ lục: thay đổi của đề cương\n\n- \d+ thay đổi cũ hơn nằm trong đề cương\.$/m
   assert.match(both, heads)
-  assert.ok(both.length < 20_000 && both.includes('change 499 '))
+  assert.ok(both.length < 20_000 && both.length > 19_700 && both.includes('change 499 '), String(both.length))
+  const list = (page: string) => page.slice(page.indexOf('## Phụ lục: câu đã hỏi'), page.indexOf('\n\n## Phụ lục: thay đổi')).length
+  assert.ok(list(both) <= 3000 && list(both) > 2900, String(list(both)))
+  // Below a long text the changes go, and the questions stay. Few questions leave their room to the changes.
+  const long = answer(NOTE.replace('Cần', () => `${'ă'.repeat(16_000)}Cần`))
+  const below = reportOf(long, { ...BASIS, asked, changes }).note
+  assert.ok(list(below) <= 3000 && list(below) > 2900, String(list(below)))
+  assert.match(below, /^- 500 thay đổi cũ hơn nằm trong đề cương\.$/m)
+  const few = reportOf(long, { ...BASIS, changes }).note
+  assert.ok(few.includes(BASIS.asked[0]!) && few.includes('change 499 '))
+})
+
+test('a long text keeps its page to 29,999 characters, and the Questions below it have what is left up to 19,900 and never less than 3,000', () => {
+  const asked = Array.from({ length: 5000 }, (_, n) => `- Vòng ${n + 1}, P1: Which table is it?`)
+  const of = (more: number, basis = { ...BASIS, asked }) => reportOf(answer(NOTE.replace('Cần', () => `${'ă'.repeat(more)}Cần`)), basis).note
+  const appendix = (note: string) => note.slice(note.indexOf('## Phụ lục'), note.indexOf('\n\n[^1]:')).length
+  // Without the Questions: what the text and the section on the way of working have.
+  const bare = of(0, BASIS).length - appendix(of(0, BASIS)) - 2
+  const line = asked[4999]!.length + 1
+  for (const [text, room] of [
+    [10_000, 9900],
+    [16_000, 3900],
+    [16_900, 3000],
+    [17_500, 3000],
+    [20_000, 3000],
+  ] as const) {
+    const size = appendix(of(text - bare))
+    assert.ok(size <= room && size > room - 2 * line, `${size} of ${room} below ${text}`)
+  }
+  const edge = 29_999 - of(0, BASIS).length
+  assert.equal(of(edge, BASIS).length, 29_999)
+  assert.throws(() => of(edge + 1, BASIS), { message: 'trang dài hơn 30000 ký tự cùng phần cách làm và phụ lục' })
 })
 
 test('what the operator and the Questions say stands on the page as plain words, so that it refuses no report', async () => {
