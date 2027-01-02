@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { MOST_FILE, refused } from './files.ts'
 import { isAlike, type Claim, type Gathered, type Proposal } from './answers.ts'
 import { listOf, mapsOf, needed, textOf } from './learning.ts'
-import { dumped, english, first, line, said, severalOf, site, type Asked } from './question.ts'
+import { dumped, english, first, isVietnamese, line, said, severalOf, site, type Asked } from './question.ts'
 
 /** The most Questions that a judgement asks next, and how often a point is asked before it rests without an answer. */
 const NEXT = 2
@@ -133,7 +133,7 @@ export function judgementTask(
 - next: at most ${NEXT} Questions, the point that matters most to the decision and stands weakest first. Prefer a proposal: "from" is its number, else null. Join two proposals that ask the same. None for a point that is answered, none that repeats ASKED. Each stands alone: title in Vietnamese, at most 110 characters; goal in English, 40 to 150 words: which pages to open first and what to report, as numbered points; decides and evidence, one sentence each in English. No name of a person, company, account, path or machine. An empty list is right when every point is answered or nothing public is likely to help.
 - measure: proposals that only an own trial can answer and that matter. outside: proposals worth telling the operator that lie outside the outline. The rest is dropped without a word.
 - read: null, unless WHAT THE OPERATOR SAID asks that every page of a site, a blog or a list be read and that has not been done: then the address under which those pages stand, such as "https://site.example/blog/". A program lists them and has each read whole.
-- amend: [] unless what was learned or what the operator said shows that the outline itself is wrong: then {"do":"add|change|drop","id":"P9","ask":"","why":""}, at most one, "why" in Vietnamese.`,
+- amend: [] unless what was learned or what the operator said shows that the outline itself is wrong: then {"do":"add|change|drop","id":"P9","ask":"","ask_en":"","why":""}, at most one. "ask" in Vietnamese, plain and short for a person who decides, and "ask_en" the same in English for the Workers that search: each limit, number and name is in both. "why" in Vietnamese.`,
     context: `${DATA}
 
 Today is ${today}.
@@ -375,22 +375,26 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
   const [amend] = got.amend ?? []
   if (amend) {
     const mine = amend.do === 'change' ? pointOf(amend.id) : undefined
-    const [ask, why] = [line(said(amend.ask)), line(said(amend.why))]
+    const [ask, english, why] = [amend.ask, amend.ask_en, amend.why].map((one) => line(said(one))) as [string, string, string]
     // The judge reads the English one where there is one. To say it again changes nothing.
-    const isSaid = mine !== undefined && [mine.ask, mine.ask_en].some((one) => line(said(one)) === ask)
-    if (!isSaid && (amend.do === 'add' || amend.do === 'change') && [...ask].length > 10 && [...ask].length < 300 && why) {
-      if (isPrivate(`${ask}\n${why}`)) secret++
+    const isSaid = mine !== undefined && [mine.ask, mine.ask_en].some((one) => line(said(one)) === (english || ask))
+    const isLong = (one: string) => [...one].length > 10 && [...one].length < 300
+    // One without the English text is taken as it is, in either language.
+    const isPair = !english || (isLong(english) && isVietnamese(ask))
+    if (!isSaid && (amend.do === 'add' || amend.do === 'change') && isLong(ask) && isPair && why) {
+      if (isPrivate(`${ask}\n${english}\n${why}`)) secret++
       else {
         // Also past a point that is gone: its Questions would count for the new one.
         const ids = new Set([...outline.points.map((one) => one.id), ...given.asked.map(({ point }) => point ?? '')])
         const id = mine?.id ?? `P${Math.max(0, ...[...ids].map((one) => Number(/^P(\d{1,9})$/.exec(one)?.[1] ?? 0))) + 1}`
+        const both = english ? { ask_en: english } : {}
         if (mine) {
           // What was found answers what it asked before, and so does how often it was asked for.
           for (const key of ['ask_en', 'answer', 'claims', 'sources', 'level', 'why_level', 'missing']) delete mine[key]
-          Object.assign(mine, { ask, state: 'open' })
+          Object.assign(mine, { ask, ...both, state: 'open' })
           delete state.judged[id]
           delete state.tries[id]
-        } else outline.points.push({ id, ask, state: 'open' })
+        } else outline.points.push({ id, ask, ...both, state: 'open' })
         const all = Array.isArray(outline.amendments) ? outline.amendments : []
         outline.amendments = [...all, { at: today, what: `${amend.do} ${id}: ${ask}`, why }]
       }

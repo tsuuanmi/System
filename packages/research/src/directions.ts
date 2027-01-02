@@ -3,17 +3,19 @@
  * `learning.ts` and `inbox.ts`, as the dashboard does; here is only the form of an answer to a session: without emails, in pages, and
  * with a word where something was shortened.
  */
+import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
 import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, thingOf, type Refusal, type Stood } from './inbox.ts'
 import { Refused } from './files.ts'
+import type { Undone } from './flow.ts'
 import { readLearning, type Learning } from './learning.ts'
 import { withoutEmails } from './private.ts'
-import { shownFlow } from './rounds.ts'
+import { flowOf, shownFlow } from './rounds.ts'
 
-/** What is asked of the thread; `stands` is why the Topic stands still, and `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
+/** What is asked of the thread; `undone` is what the looks left undone of the directions; `stands` is why the Topic stands still, and `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
 export type Asked =
-  | { read: 'directions'; params: Params<'direction.list'> }
+  | { read: 'directions'; params: Params<'direction.list'>; undone: Undone }
   | { read: 'direction'; project: string; direction: string }
   | { read: 'topic'; params: Params<'topic.show'>; stands?: string | undefined }
   | { say: Params<'research.say'>; named: string[] }
@@ -110,7 +112,16 @@ function unreadOf({ research, refused, more }: Learning): Listed['unread']['item
   ]
 }
 
-function directions(home: string, { project, waiting, after, limit }: Params<'direction.list'>): Listed {
+/** Whether the Project is given to the Host; one whose file cannot be read may be. */
+function isGiven(home: string, project: string): boolean {
+  try {
+    return flowOf(join(home, 'projects', project)) !== undefined
+  } catch {
+    return true
+  }
+}
+
+function directions(home: string, { project, waiting, after, limit }: Params<'direction.list'>, undone: Undone): Listed {
   const { learning, feedback } = createInbox(home, 'session').shown(project)
   const { research } = learning
   const under = topicsUnder(research)
@@ -136,6 +147,8 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
     })),
   ].filter((one) => !waiting || one.waits)
   const { items, next } = paged(all, after, limit)
+  const given = feedback.projects.filter((one) => isGiven(home, one))
+  const stands = 'fault' in undone ? given.map((one) => ({ project: one, why: undone.fault })) : undone.stands.filter((one) => given.includes(one.project))
   return {
     directions: items.filter((one) => 'direction' in one),
     results: items.filter((one) => !('direction' in one)),
@@ -147,6 +160,7 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
         return { ...rest, result }
       }),
     ),
+    stands: some(stands),
     unread: some(unreadOf(learning)),
     ...(next === undefined ? {} : { next }),
   } as Listed
@@ -270,7 +284,7 @@ async function say(home: string, { seen, result, ...params }: Params<'research.s
 
 async function answer(home: string, asked: Asked): Promise<Answered> {
   if ('say' in asked) return say(home, asked.say, asked.named)
-  if (asked.read === 'directions') return { result: directions(home, asked.params) }
+  if (asked.read === 'directions') return { result: directions(home, asked.params, asked.undone) }
   if (asked.read === 'direction') return missing(home, asked.project, asked.direction) ?? { result: null }
   const result = topic(home, asked.params, asked.stands)
   if (result) return { result }

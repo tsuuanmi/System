@@ -46,7 +46,7 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
     evidence: 'The page of the office.',
   })
   const question = (n: number) => ({ ...task(n), point: 'P1', from: `N${n}` })
-  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved' })
+  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved', outlined: '2026-01-01T00:00:00Z' })
   const outline = {
     title: 'Tide tables',
     direction: 'tides',
@@ -241,7 +241,7 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   assert.doesNotMatch(JSON.stringify(unread), /secret/)
 })
 
-test('a Host that has a place for it judges a round whose answers are in and writes the report of the Topic: one investigation for each on the commit that is named, then the claims, the outline, the records, the marks, the next round, the page and what is offered', {
+test('a Host that has a place for it judges a round whose answers are in and writes the report of the Topic: one investigation for each on the commit that is named, then the claims, the outline, the records, the marks, the next round, the page and what is offered; a direction that the operator starts then gets its outlines in the same way, and the first Question of its Topic is asked', {
   timeout: 300_000,
 }, async (t) => {
   const home = realpathSync(temporaryHome('system-flow-'))
@@ -266,7 +266,7 @@ test('a Host that has a place for it judges a round whose answers are in and wri
   writeFileSync(join(repo, 'README.md'), 'Much to read.')
   git('add', '.')
   git('commit', '-q', '-m', 'Something')
-  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved' })
+  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved', outlined: '2026-01-01T00:00:00Z' })
   put('topics/tables.yml', {
     title: `Tide tables ${mark}`,
     direction: 'tides',
@@ -289,7 +289,14 @@ test('a Host that has a place for it judges a round whose answers are in and wri
     decides: 'Where the table is ordered.',
     evidence: 'The page of the office.',
   }
+  /** What the same answer says to the Work that is asked for the outlines of a direction. */
+  const outlined = {
+    ...{ topic: null, title: 'Bảng của bến', serves: 'Quyết định dùng bảng nào.', serves_en: 'Decide which table to use.' },
+    points: ['thứ nhất', 'thứ hai', 'thứ ba'].map((nth, n) => ({ ask: `Bến ${nth} dùng bảng nào?`, ask_en: `Which table does quay ${n + 1} use?` })),
+    ...{ accept: ['trang của cảng vụ'], reject: ['blog'], why: 'Chưa ai hỏi về bến.' },
+  }
   const answer = {
+    topics: [outlined],
     support: { C1: { is: 'full', says: null } },
     points: [{ id: 'P1', state: 'partly', answer: 'Mỗi năm một bảng.', claims: ['C1'], kind: 'standard', missing: 'phía bắc' }],
     next: [next],
@@ -468,6 +475,52 @@ test('a Host that has a place for it judges a round whose answers are in and wri
     ]),
   )
   for (const { title } of named) assert.ok(Object.values(titles).includes(title), title)
+
+  // A direction that the operator starts.
+  rmSync(gate)
+  await ask('research.say', { project: 'garden', kind: 'direction', goal: `Know the quays ${mark}` })
+  const started = `know-the-quays-${mark}`
+  const outlineTitle = `Đề cương cho hướng: Know the quays ${mark}`
+  const forOutlines = async () => (await ask('work.list', {})).works.filter((one) => one.title === outlineTitle)
+  const [asked1] = await until('its outlines are asked for', async () => {
+    const all = await forOutlines()
+    return all.length > 0 && all
+  })
+  const outlineView = await ask('work.show', { work: asked1!.id })
+  assert.deepEqual([outlineView.tier, JSON.stringify(outlineView).includes(git('rev-parse', 'bare'))], ['standard', true])
+  const outlineAsked = JSON.parse((await ask('artifact.read', { artifact: outlineView.task })).text)
+  assert.equal(outlineAsked.title, outlineTitle)
+  assert.equal(existsSync(join(research, 'topics/bang-cua-ben.yml')), false)
+  writeFileSync(gate, '')
+  await until('the outline is written', async () => existsSync(join(research, 'topics/bang-cua-ben.yml')))
+  const directionNow = () => parse(readFileSync(join(research, `directions/${started}.yml`), 'utf8'))
+  await until('the direction says so', async () => directionNow().outlined !== undefined)
+  const { since, ...file } = parse(readFileSync(join(research, 'topics/bang-cua-ben.yml'), 'utf8'))
+  assert.equal(since, directionNow().outlined)
+  const { title, serves, serves_en, accept, reject, why } = outlined
+  const points = outlined.points.map((one, n) => ({ id: `P${n + 1}`, ...one, state: 'open' }))
+  const quays = { project: 'garden', topic: 'bang-cua-ben' }
+  assert.deepEqual(file, { title, direction: started, serves, serves_en, state: 'active', made: why, accept, reject, points })
+  // The Host plans no Question where none waits, so the first one is put there.
+  put('state/bang-cua-ben.json', JSON.stringify({ waiting: [next] }))
+  const question1 = await until('the first Question is asked', async () => {
+    const { flow } = await ask('topic.show', quays)
+    return flow?.round?.questions[0]?.work !== undefined && flow.round.questions[0]
+  })
+  assert.equal(question1.title, next.title)
+  const view1 = await ask('work.show', { work: question1.work! })
+  const sent = JSON.parse((await ask('artifact.read', { artifact: view1.task })).text)
+  assert.match(sent.context, /^TOPIC\. Bảng của bến\. It serves this decision: Decide which table to use\.$/m)
+  assert.match(sent.context, /^P2: Which table does quay 2 use\?$/m)
+  const records = readFileSync(join(research, 'events.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((one) => JSON.parse(one))
+  assert.deepEqual(
+    records.filter(({ kind }) => kind === 'outline').map(({ direction, work, topics }) => [direction, work, topics]),
+    [[started, asked1!.id, ['bang-cua-ben']]],
+  )
+  assert.equal((await forOutlines()).length, 1)
 })
 
 test('the names of this machine, its user, their home and the Accounts keep a Question back; no second turn begins while one goes on, a stop waits for the admission that is open and sends nothing more, and without a Project that is given nothing is asked of the Works', async (t) => {
@@ -477,7 +530,7 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
     mkdirSync(dirname(join(research, path)), { recursive: true })
     writeFileSync(join(research, path), stringify(value))
   }
-  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved' })
+  put('directions/tides.yml', { title: 'Tides', goal: 'Know the tides.', state: 'approved', outlined: '2026-01-01T00:00:00Z' })
   mkdirSync(join(research, 'state'))
   const topic = (name: string, asked: string[]) => {
     const waiting = asked.map((title) => ({ point: 'P1', title, goal: 'Look.', decides: 'It.', evidence: 'A page.' }))

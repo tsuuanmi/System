@@ -7,8 +7,8 @@
 import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
-import { below, isMap, MOST_FILE, parsed, read, Refused, refused } from './files.ts'
-import { byTime, MOST_TEXT, NoPress, pressFiles, pressOf, readPress, STATE, type Press } from './inbox.ts'
+import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, whyOf } from './files.ts'
+import { byTime, createInbox, MOST_TEXT, NoPress, pressFiles, pressOf, readPress, STATE, type Press } from './inbox.ts'
 import type { Mask } from './judge.ts'
 import { directionOf, isDay, isPlain, isText, isTime, moment, outlineOf } from './learning.ts'
 import { answering, approvedIn, setApproved, yamlOf } from './outcomes.ts'
@@ -32,6 +32,15 @@ const begunSchema = z.object({
 type Begun = z.infer<typeof begunSchema>
 const begunOf = (research: string) => join(research, 'state', '.word.json')
 
+/** The state that the words which wait give a direction, or nothing where none does. */
+export function waitsFor(home: string, project: string, research: string, direction: string): string | undefined {
+  try {
+    return createInbox(home, 'session').waitingState(project, research, direction)
+  } catch (error) {
+    throw refused(`research/inbox cannot be used, and a pause may wait there: ${whyOf(error)}`)
+  }
+}
+
 /** What writes the change of a word, or why the word is refused. It throws where the word has to wait. */
 type Change = (() => void) | string
 const KINDS = {
@@ -40,11 +49,18 @@ const KINDS = {
 }
 
 /** Changes a file of a direction or a Topic, which its readers can take before and after. */
-function changing(research: string, part: keyof typeof KINDS, name: string, edit: Parameters<typeof edited>[2]): Change {
+export function changing(research: string, part: keyof typeof KINDS, name: string, edit: Parameters<typeof edited>[2]): Change {
   const { what, isName, take } = KINDS[part]
   if (!isName(name)) return `${what} has no plain name`
   const path = join(research, part, `${name}.yml`)
-  const stat = below(research, part) === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false })
+  let stat: ReturnType<typeof lstatSync>
+  try {
+    stat = below(research, part) === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false })
+  } catch (error) {
+    // No file can have it, so no look finds one later.
+    if (codeOf(error) === 'ENAMETOOLONG') return `${what} has a name that is too long`
+    throw error
+  }
   if (!stat) return `${what} is not there`
   if (!stat.isFile()) return `${what} is a link or no file`
   const check = (contents: string) => {
@@ -64,7 +80,8 @@ function changing(research: string, part: keyof typeof KINDS, name: string, edit
     const changed = edited(contents, 'it', edit)
     if (changed === undefined) return () => {}
     check(changed)
-    return () => writeWhole(path, changed, stat.mode & 0o777)
+    // Under a name of its own first: with an ending more, that of the file could be too long.
+    return () => writeWhole(path, changed, stat.mode & 0o777, join(research, part, '.word.tmp'))
   } catch (error) {
     if (error instanceof Refused) return `${what} could not be read any more with it`
     throw error
@@ -72,7 +89,7 @@ function changing(research: string, part: keyof typeof KINDS, name: string, edit
 }
 
 /** The name of a file made of a title: its first words, in letters without marks. */
-function nameOf(title: string): string {
+export function nameOf(title: string): string {
   const plain = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd')
   let name = ''
   for (const word of plain.split(/[^a-z0-9]+/).filter(Boolean)) {
@@ -128,7 +145,7 @@ function settle(research: string, { file, to, moved, line }: Begun): void {
   const inbox = join(research, 'inbox')
   const place = join(inbox, to)
   mkdirSync(place, { recursive: true, mode: PRIVATE.folder })
-  // Under a name of its own first: with an ending more, that of the file could be too long.
+  // As in `changing`.
   writeWhole(join(place, file), moved, PRIVATE.file, join(place, '.word.tmp'))
   append(research, [line])
   rmSync(join(inbox, file), { force: true })

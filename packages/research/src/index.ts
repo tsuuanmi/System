@@ -57,6 +57,8 @@ const PART = 200
 /** After this long no further part begins, so that the answer comes before a client stops waiting for it (30 s). */
 const PARTS_MS = 15_000
 
+const NO_FLOW = 'the row research-flow is not mounted, so nothing is asked'
+
 export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
   show(work: string): Promise<Result<'research.show'>>
@@ -158,13 +160,14 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   /** Why the Host asks nothing under the Topic now, where it is given the Project. */
   const stands = (project: string, topic: string) => {
     const flow = ctx.get('researchFlow')
-    return flow ? flow.stands(project, topic) : 'the row research-flow is not mounted, so nothing is asked'
+    return flow ? flow.stands(project, topic) : NO_FLOW
   }
 
   ctx.provide('research', {
     async directions(params, signal) {
       if (params.project !== undefined) requireProject(params.project)
-      return inOneThread({ read: 'directions', params }, signal)
+      const undone = ctx.get('researchFlow')?.directions() ?? { fault: NO_FLOW }
+      return inOneThread({ read: 'directions', params, undone }, signal)
     },
     requireDirection: (project, direction) => inOneThread({ read: 'direction', project, direction }),
     async topic(params, signal) {
