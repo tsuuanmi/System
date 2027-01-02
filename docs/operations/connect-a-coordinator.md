@@ -64,8 +64,7 @@ To be asked before a command, put this in `~/.claude/settings.json` ([permission
 
 ### Your own login
 
-`claude remote-control` uses it. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control. A Worker on this login that is marked `signed-out` stays so until its rest ends or the Host restarts.
-
+`claude remote-control` uses it. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control.
 ## An unattended session
 
 It stops where it would ask, so allow only the tools it needs. For `work_list`: `claude -p … --allowedTools mcp__system__work_list`, `codex exec -c 'mcp_servers.system.tools.work_list.approval_mode="approve"' …` or `agy -p … --settings '{"permissions":{"allow":["mcp(system/work_list)"]}}'`.
