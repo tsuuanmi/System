@@ -570,28 +570,60 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   }
 })
 
-test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 300_000 }, async (t) => {
-  for (const [status, headers] of [
-    [403, { 'cf-mitigated': 'challenge' }],
-    [302, { Location: '/login' }],
+test('a block that answers a call before the turn is one as in the turn, and no word of that answer is told or kept', { timeout: 300_000 }, async (t) => {
+  const block = (more = '') => `{"detail":{"code":"account_deactivated","session":"a-word-of-the-body${more}"}}`
+  const sized = (bytes: number) => block('x'.repeat(bytes - block().length))
+  const answer =
+    (status: number, body: string, headers = {}) =>
+    (res: ServerResponse) =>
+      res.writeHead(status, headers).end(body)
+  const cases: [string, (res: ServerResponse) => unknown, string, true?][] = [
+    ['401', answer(401, block()), 'signed-out', true],
+    ['403', answer(403, block()), 'signed-out', true],
+    ['another body', answer(401, '{"detail":"a-word-of-the-body"}'), 'signed-out'],
+    ['a limit under 403', answer(403, '{"detail":{"code":"usage_limit_reached"}}'), 'signed-out'],
+    ['429', answer(429, block()), 'quota'],
+    ['500', answer(500, block()), 'overloaded'],
+    ['a challenge', answer(403, block(), { 'cf-mitigated': 'challenge' }), 'signed-out'],
+    ['a redirect', answer(302, block(), { Location: '/login' }), 'signed-out'],
+    ['64 KiB', answer(401, sized(64 * 1024)), 'signed-out', true],
+    ['more than 64 KiB', answer(401, sized(64 * 1024 + 1)), 'signed-out'],
+    ['a body that breaks off', (res) => (res.writeHead(401).write(block()), setTimeout(() => res.destroy(), 100)), 'signed-out'],
+  ]
+  for (const call of ['session', 'requirements'] as const)
+    for (const [what, respond, unavailable, blocked] of cases) {
+      const { worker, posts } = await setup(t, { [call]: respond })
+      const result = await worker.run(request())
+      assert.deepEqual([result.status, result.unavailable, result.blocked, posts()], ['failed', unavailable, blocked, 0], `${call}: ${what}: ${result.reason}`)
+      assert.doesNotMatch(JSON.stringify(result), /a-word-of-the-body|account_deactivated|usage_limit_reached/, `${call}: ${what}`)
+    }
+})
+
+test('a challenge or a refusal whose page never ends leaves no request open when the Attempt is over', { timeout: 300_000 }, async (t) => {
+  for (const [call, status, headers, page] of [
+    ['turn', 403, { 'cf-mitigated': 'challenge' }, '<html>'],
+    ['turn', 302, { Location: '/login' }, '<html>'],
+    // It is read for a block, but not without an end.
+    ['session', 401, {}, '{"detail":{"code":"account_deactivated"}}'],
   ] as const) {
     let closed!: () => void
     const over = new Promise<void>((resolve) => {
       closed = resolve
     })
     const { worker } = await setup(t, {
-      turn: (res) => {
+      [call]: (res: ServerResponse) => {
         res.on('close', closed)
-        res.writeHead(status, headers).write('<html>')
+        res.writeHead(status, headers).write(page)
       },
     })
-    const result = await worker.run(request())
-    assert.equal(result.unavailable, 'signed-out')
+    const running = worker.run(request())
     assert.equal(
       await Promise.race([over.then(() => 'closed'), new Promise((resolve) => setTimeout(resolve, 10_000, 'open').unref())]),
       'closed',
       `HTTP ${status}`,
     )
+    const result = await running
+    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', undefined])
   }
 })
 
