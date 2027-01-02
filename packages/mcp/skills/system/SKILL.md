@@ -50,6 +50,14 @@ Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work
 
 After a lost answer or a restart, find the Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The same request with the same `key` returns the same Work. On `not connected`, ask again for a minute or longer, then tell the operator and stop.
 
+**To wait for its end**, call `work_wait` with the Work ID and see what comes back:
+
+1. The client says that the call goes on as a task or in the background: go on with other work, and take the result when it comes. Do not ask in a loop.
+2. It answers `running`: your client made no task of it. Call it with a `limit` in seconds, such as 1800, or, with a shell on the Host's machine, run `system work wait --work <id>` in the background.
+3. The client ends that call before its limit, and you have no such shell: call `work_wait` without a `limit`, again while it answers `running`.
+
+A wait that is stopped or lost stops no Work. Ask with `work_show`; never submit again.
+
 For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`. Name none for a `repairs` Work or another Workflow.
 
 ## Prove the result

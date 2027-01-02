@@ -39,7 +39,14 @@ system work wait --work <id> [--limit <seconds>]
 
 The limit is 3600 by default and at most 31536000. Exit 0 is `succeeded`, 4 `failed`, 6 `cancelled`, 5 still `running` at the limit, 1 an unknown Work or no answer by the limit, 2 wrong usage, and 3 no Host: the Work goes on when the Host is back, so run the command again then.
 
-Through MCP, `work_wait` with `{ "work": "<id>" }` waits at most 20 seconds a call: while the status is `running`, call again.
+Through MCP, call `work_wait` with `{ "work": "<id>" }`:
+
+| The client | The wait |
+| --- | --- |
+| Declares the [Tasks extension](../../packages/mcp/docs/connect-a-client.md#wait-for-a-work) | The answer is a task while the Work runs. Go on with other things: the client asks for its state and gets the outcome when the Work ends |
+| Does not | With a `limit` in seconds, one call waits until the Work ends or the limit is over, also over a restart of the Host. Without one it waits at most 20 seconds. While the status is `running`, call again |
+
+**Stopping the wait never stops the Work**, whether you cancel the task, end the command or close the session: only [a cancel](#cancel-a-work) does. After a lost wait ask with `work_show`; do not submit again.
 
 ## After a late answer
 

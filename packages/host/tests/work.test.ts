@@ -730,7 +730,9 @@ StatementSync.prototype.run = function (...values) {
     writeFileSync(settings, good)
   }
 
-  test('a stop cuts a running Check, which runs again at the next start; a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
+  test('a stop cuts a running Check, which runs again at the next start, and a wait through MCP, as a task that was cancelled or in one call, gets the end of the Work; a stop that cannot finish ends at its limit', {
+    timeout: 300_000,
+  }, async (t) => {
     const { dir, home, repo } = site(t)
     // A server whose close never ends, and the limit of 10 s cut short, both from the signal on.
     const hangs = `process.once('SIGTERM', () => {
@@ -752,11 +754,23 @@ StatementSync.prototype.run = function (...values) {
     const first = await serve(t, home)
     const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
     await appears(began)
+    const [tasks, plain] = [await connect(t, home, [], [], undefined, 'tasks'), await connect(t, home)]
+    const { taskId } = await tasks.call('work_wait', { work })
+    const state = async () => (await tasks.rpc('tasks/get', { taskId })).result
+    assert.match((await state()).statusMessage, /^Work w-\w+ runs, waiting for the Check "tests" on /)
+    assert.equal((await tasks.rpc('tasks/cancel', { taskId })).error, undefined)
+    assert.equal((await call(socketPath(home), 'work.show', { work })).status, 'running', 'the end of a wait does not end the Work')
+    const waiting = plain.rpc('tools/call', { name: 'work_wait', arguments: { work, limit: 3600 }, _meta: { progressToken: 1 } }, 240_000)
+    await until(() => plain.lines.some((line) => line.includes('notifications/progress')), 'the wait has begun')
     first.kill('SIGTERM')
     assert.equal(await exited(first), 0, 'a running Check does not hold the stop')
+    assert.equal((await state()).status, 'working', 'no Host answers')
     rmSync(hold)
     await serve(t, home)
     const cut = await finished(home, work)
+    const ended = { id: work, status: 'succeeded' }
+    assert.deepEqual((await waiting).result.structuredContent, ended, JSON.stringify(await waiting))
+    assert.deepEqual([(await state()).status, (await state()).result.structuredContent], ['completed', ended])
     assert.deepEqual(
       [cut.status, cut.steps.map((step) => step.attempts.map((attempt) => attempt.status))],
       ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]],

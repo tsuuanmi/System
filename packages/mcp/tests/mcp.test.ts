@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { operationNames, operations, perform, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
+import { ApiError, operationNames, operations, perform, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { until } from '../../host/tests/support/wait.ts'
 import { connect, ENTRY, post, type Client } from './support/client.ts'
@@ -59,7 +59,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     'no candidate and no Check',
     'result names the Artifact',
     'a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader’s statement, not the Check Verdict; it decides no merge',
-    'use system work wait --work <id> for a longer wait',
+    'work_wait may become a task: go on, its end comes. Else give it a limit, or run system work wait --work <id> in the background. Ending a wait stops no Work.',
     'Before the first Work of a session, read the skill named system, with skill_read where you lack it: how to write a Task, prove a result and when to ask the operator',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
@@ -232,6 +232,8 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     'a note that the live state can contradict',
     'operator.asked is always empty here',
     'Before you read the first Work, read the skill named system, with skill_read where you lack it',
+    'if your client makes the call a task, go on, and the end comes by itself; else give it a limit in seconds',
+    'Ending the wait does not stop the Work',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
@@ -319,6 +321,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     "a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader's statement, not the Check Verdict; it decides no merge",
     'send exactly the same request again, key included: it returns the same Work.',
     'Before the first Work, read the skill named system, with skill_read where you lack it',
+    'work_wait may become a task: go on, its end comes. Else give it a limit. Ending a wait stops no Work.',
     'lastAt is before host.servingSince',
     'and not as repaired, which status cannot know',
   ])
@@ -410,7 +413,13 @@ async function session(t: TestContext, args: string[] = []) {
   const reached: unknown[] = []
   const served = await serve(socketPath(home), async (name, params) => {
     reached.push([name, params])
-    return name === 'work.list' ? { works: [] } : name === 'worker.list' ? { workers: [] } : { later: 'yes' }
+    return name === 'work.list'
+      ? { works: [] }
+      : name === 'worker.list'
+        ? { workers: [] }
+        : name === 'work.wait'
+          ? { id: 'w-1', status: 'running' }
+          : { later: 'yes' }
   })
   t.after(async () => {
     await served.close()
@@ -545,7 +554,7 @@ test('after current moved, an open session gives the skills of that release, als
   const told = () => c.lines.filter((line) => JSON.parse(line).method === 'notifications/resources/list_changed').length
   const file = (release: string, path: string) => join(home, 'releases', release, path)
   const change = (release: string, text: string) => writeFileSync(file(release, `${COMMON.system}/SKILL.md`), `${own.system}${text}`)
-  const modern = await connect(t, home, [], [], join(home, 'current/packages/mcp/bin/mcp.ts'), '2026-07-28')
+  const modern = await connect(t, home, [], [], join(home, 'current/packages/mcp/bin/mcp.ts'), 'tasks')
   for (const client of [c, modern]) assert.deepEqual(await skillsOf(client), own)
 
   lay(home, 'two', LATER)
@@ -566,6 +575,7 @@ test('after current moved, an open session gives the skills of that release, als
   assert.equal(notices(c), 1, 'one notice of the tools')
   await modern.call('work_list', {})
   await until(async () => (await skillsOf(modern)).system === two.system, 'a session of 2026-07-28 has the skills', 20_000)
+  assert.equal((await modern.call('work_wait', { work: 'w-1' })).resultType, 'task', 'the tool of that release still waits as a task')
 
   // Each lacks one thing that the skills need, and has the tools.
   lay(home, 'skillless')
@@ -640,4 +650,229 @@ test('with a common skill that is missing or malformed, the server on stdio and 
     assert.deepEqual(await skillsOf({ rpc: ask }), others, release)
     once(http.errors())
   }
+})
+
+/** A Host of its own home that holds one Work, `w-1`, whose end a test sets, and that can stop and start anew. A wait takes `slow` ms at most. */
+async function workSite(t: TestContext, slow = 50) {
+  const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
+  const reached: { name: string; params: any; machine?: string }[] = []
+  const state = {
+    end: undefined as { status: string; reason?: string } | undefined,
+    refusal: undefined as ApiError | undefined,
+    waiting: 'the Worker codex/1 on step implement',
+  }
+  const start = () =>
+    serve(socketPath(home), async (name, params: any, _signal, machine) => {
+      reached.push({ name, params, ...(machine === undefined ? {} : { machine }) })
+      if (state.refusal) throw state.refusal
+      if (params.work !== 'w-1') throw new ApiError('not_found', `this Host holds no Work ${params.work} in ${home}`)
+      if (name === 'work.show') return { id: 'w-1', status: 'running', waiting: state.waiting, updatedAt: '2026-12-19T00:00:00.000Z', ...state.end }
+      assert.equal(name, 'work.wait')
+      for (const until = Date.now() + Math.min(slow, (params.limit ?? 20) * 1000); !state.end && Date.now() < until; )
+        await new Promise((done) => setTimeout(done, 10))
+      return { id: 'w-1', status: 'running', ...state.end }
+    })
+  let served: Awaited<ReturnType<typeof serve>> | undefined = await start()
+  const stop = async () => {
+    await served?.close()
+    served = undefined
+  }
+  t.after(async () => {
+    await stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return { home, reached, state, stop, start: async () => void (served = await start()) }
+}
+const ENDS = [{ status: 'succeeded' }, { status: 'failed', reason: 'the Check failed' }, { status: 'cancelled', reason: 'a client cancelled the Work' }]
+const TOKEN = 'an-invented-token'
+type Ask = Client['rpc']
+/** The two ways to a server, each as a client that declares the Tasks extension: every call gives a new server process on stdio, or another connection. */
+const ways = async (t: TestContext, home: string): Promise<[string, () => Promise<Ask>][]> => {
+  const { url } = await overHttp(t, home, ROOT, TOKEN)
+  return [
+    ['stdio', async () => (await connect(t, home, [], [], ENTRY, 'tasks')).rpc],
+    ['HTTP', async () => async (method, params) => (await post(url, TOKEN, method, params, undefined, 'tasks')).message!],
+  ]
+}
+const waitCall = (args: object = {}) => ({ name: 'work_wait', arguments: { work: 'w-1', ...args } })
+
+test('a client with the Tasks extension gets a task for a Work that runs, which another server process answers too, also while no Host answers, and which completes with what work_wait gives for the ended Work', async (t) => {
+  const { home, state, stop, start } = await workSite(t)
+  for (const [way, open] of await ways(t, home))
+    for (const end of ENDS) {
+      const what = `${way}, ${end.status}`
+      state.end = undefined
+      const first = await open()
+      const { result: task } = await first('tools/call', waitCall())
+      assert.deepEqual([task.resultType, task.status, task.ttlMs], ['task', 'working', null], `${what}: ${JSON.stringify(task)}`)
+      assert.ok(task.taskId.length <= 128, 'an older client keeps no longer ID')
+      const other = await open()
+      for (const ask of [first, other]) {
+        const { result: now } = await ask('tasks/get', { taskId: task.taskId })
+        assert.deepEqual(
+          [now.taskId, now.status, now.statusMessage, now.createdAt],
+          [task.taskId, 'working', 'Work w-1 runs, waiting for the Worker codex/1 on step implement', task.createdAt],
+          what,
+        )
+        assert.equal(now.lastUpdatedAt, task.createdAt, 'the last event of the Work is older than the task')
+      }
+      await stop()
+      const silent = await other('tasks/get', { taskId: task.taskId })
+      assert.equal(silent.result?.status, 'working', `${what}, no Host: ${JSON.stringify(silent)}`)
+      assert.match(silent.result.statusMessage, /^No Host answers now/)
+      assert.equal(silent.result.createdAt, task.createdAt)
+      state.end = end
+      await start()
+
+      const { result: ended } = await (await open())('tasks/get', { taskId: task.taskId })
+      assert.equal(ended.status, 'completed', what)
+      const expected = { id: 'w-1', ...end }
+      assert.deepEqual(ended.result.structuredContent, expected, what)
+      assert.deepEqual(JSON.parse(ended.result.content[0].text), expected, what)
+      // The ordinary answer, to this client and to one without the extension.
+      const { result: again } = await other('tools/call', waitCall())
+      // The SDK puts the name of the server on each answer, and so not on the result inside one.
+      const { _meta, ...given } = again
+      assert.deepEqual(given, ended.result, what)
+      assert.deepEqual((await (await connect(t, home)).call('work_wait', { work: 'w-1' })).structuredContent, expected, what)
+    }
+})
+
+test('a task ID that names no Work of the Host is refused as not found, without a word of the Host, and a malformed one does not reach it; each question of a task is asked under the name of the device', async (t) => {
+  const { home, reached, state, stop } = await workSite(t)
+  const c = await connect(t, home, ['--submit', 'laptop-1'], [], ENTRY, 'tasks')
+  const { taskId } = (await c.rpc('tools/call', waitCall())).result
+  const time = taskId.slice('w-1.'.length)
+  reached.length = 0
+  const notFound = { code: -32602, message: 'Task not found' }
+  const malformed = [
+    '',
+    'w-1',
+    `w-1.${time}0`,
+    'w-1.',
+    `.${time}`,
+    `../w-1.${time}`,
+    `w-1.${time}\n`,
+    `w 1.${time}`,
+    `w-1.${time.toUpperCase()}`,
+    'x'.repeat(5000),
+  ]
+  const methods = [
+    ['tasks/get', {}],
+    ['tasks/cancel', {}],
+    ['tasks/update', { inputResponses: {} }],
+  ] as const
+  for (const [method, more] of methods) {
+    for (const bad of malformed)
+      assert.deepEqual((await c.rpc(method, { taskId: bad, ...more })).error, notFound, `${method} ${JSON.stringify(bad.slice(0, 40))}`)
+    assert.deepEqual(reached, [], method)
+    assert.deepEqual((await c.rpc(method, { taskId: `w-2.${time}`, ...more })).error, notFound, method)
+    assert.deepEqual(reached.splice(0), [{ name: 'work.show', params: { work: 'w-2' }, machine: 'laptop-1' }], method)
+  }
+  assert.equal((await c.rpc('tasks/cancel', { taskId })).error, undefined)
+  assert.equal((await c.rpc('tasks/get', { taskId })).result.status, 'working', 'the end of a wait is the client’s alone')
+  assert.deepEqual([...new Set(reached.map(({ name, machine }) => `${name} ${machine}`))], ['work.show laptop-1'], 'it only reads')
+
+  state.waiting = 'x'.repeat(5000)
+  assert.equal((await c.rpc('tasks/get', { taskId })).result.statusMessage, `Work w-1 runs, waiting for ${'x'.repeat(200)}…`)
+  // A device that the settings no longer name learns nothing of the Work, and no text of the Host.
+  state.refusal = new ApiError('refused', `the settings in ${home} do not list laptop-1`)
+  const refused = (await c.rpc('tasks/get', { taskId })).error
+  assert.deepEqual(refused, { code: -32603, message: 'The Host did not tell how the Work is (refused); ask with work_show' })
+  await stop()
+  assert.deepEqual((await c.rpc('tasks/get', { taskId: '../w-1' })).error, notFound, 'also while no Host answers')
+})
+
+test('work_wait with a limit waits in one call until the Work ends, over a new start of the Host, or until the limit, and sends progress only when it was asked for; without a limit it is one call of the Host', async (t) => {
+  const { home, reached, state, stop, start } = await workSite(t)
+  const { url } = await overHttp(t, home, ROOT, TOKEN)
+  const told = (lines: string[]) => lines.map((line) => JSON.parse(line)).filter(({ method }) => method === 'notifications/progress')
+  const c = await connect(t, home)
+
+  // Without a limit, and with one that does not fit, the Host gets what the client sent and its answer is told.
+  for (const args of [{}, { limit: -1 }]) {
+    reached.length = 0
+    assert.equal((await c.call('work_wait', { work: 'w-1', ...args })).structuredContent.status, 'running')
+    assert.deepEqual(reached.splice(0), [{ name: 'work.wait', params: { work: 'w-1', ...args } }])
+  }
+
+  let from = performance.now()
+  assert.equal((await c.call('work_wait', { work: 'w-1', limit: 2 })).structuredContent.status, 'running')
+  const took = performance.now() - from
+  assert.ok(took >= 1990 && took < 10_000, `${took} ms for a limit of 2 s`)
+  const asked = reached.splice(0)
+  assert.ok(asked.length >= 3 && asked.length <= 5, `${asked.length} questions in 2 s: a Host that answers at once is not asked without a pause`)
+  assert.ok(
+    asked.every(({ params }) => params.limit <= 2),
+    JSON.stringify(asked),
+  )
+  assert.deepEqual(told(c.lines), [], 'no progress that nobody asked for')
+
+  const overPost: Ask = async (method, params) => {
+    const { text, message } = await post(url, TOKEN, method, params)
+    lines.push(...text.split('\n').flatMap((line) => (line.startsWith('data: {') ? [line.slice(6)] : [])))
+    return lines.length > 0 ? JSON.parse(lines.at(-1)!) : message!
+  }
+  const lines: string[] = []
+  for (const [way, ask, heard] of [
+    ['stdio', c.rpc, c.lines],
+    ['HTTP', overPost, lines],
+  ] as const) {
+    state.end = undefined
+    from = performance.now()
+    reached.length = 0
+    const waiting = ask('tools/call', { ...waitCall({ limit: 3600 }), _meta: { progressToken: 'p' } })
+    await until(() => reached.length >= 2, 'the wait has begun')
+    assert.ok(
+      reached.every(({ params }) => params.limit <= 20),
+      'no question is longer than the Host lets one be',
+    )
+    await stop()
+    // Longer than the time between two messages of progress.
+    await new Promise((done) => setTimeout(done, 6000))
+    await start()
+    state.end = ENDS[1]
+    const { result } = await waiting
+    assert.deepEqual(result?.structuredContent, { id: 'w-1', ...ENDS[1] }, way)
+    const progress = told([...heard])
+    assert.ok(progress.length >= 2, `${way}: ${JSON.stringify(progress)}`)
+    assert.deepEqual([progress[0].params.progressToken, progress[0].params.total, progress[0].params.message], ['p', 3600, 'Work w-1 runs'], way)
+    for (let n = 1; n < progress.length; n++) assert.ok(progress[n].params.progress > progress[n - 1].params.progress, 'progress only grows')
+  }
+
+  // At the limit without a Host the last answer is not told as the state of the Work; an error of the Host ends the wait.
+  state.end = undefined
+  reached.length = 0
+  const lost = c.call('work_wait', { work: 'w-1', limit: 3 })
+  await until(() => reached.length >= 2, 'the wait has begun')
+  await stop()
+  assert.match((await lost).content[0].text, /^not connected/)
+  await start()
+  assert.match((await c.call('work_wait', { work: 'w-2', limit: 3600 })).content[0].text, /^not_found/)
+})
+
+test('a client that goes away ends its wait over HTTP and a closed session that on stdio', async (t) => {
+  const { home, reached } = await workSite(t)
+  const { url } = await overHttp(t, home, ROOT, TOKEN)
+  const quiet = async (what: string) => {
+    let before = -1
+    // A wait that goes on asks at least once in this time.
+    await until(async () => before === (before = reached.length) || void (await new Promise((done) => setTimeout(done, 2500))), what, 30_000)
+  }
+  for (const form of ['2025', '2026-07-28'] as const) {
+    reached.length = 0
+    const gone = new AbortController()
+    const waiting = post(url, TOKEN, 'tools/call', waitCall({ limit: 3600 }), gone.signal, form)
+    await until(() => reached.length >= 3, 'the wait goes on')
+    gone.abort()
+    await assert.rejects(waiting)
+    await quiet(`the wait of ${form} ends`)
+  }
+  reached.length = 0
+  const c = await connect(t, home)
+  void c.call('work_wait', { work: 'w-1', limit: 3600 }).catch(() => {})
+  await until(() => reached.length >= 3, 'the wait goes on')
+  c.end()
+  await c.ended
+  await quiet('the wait of the session ends')
 })
