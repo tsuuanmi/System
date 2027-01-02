@@ -1,4 +1,4 @@
-// The report of a Topic: its note, with a box at the top, its contents, what came of it, and its sources behind small numbers.
+// The report of a Topic: its note, with a box at the top, its contents, and its sources behind small numbers.
 
 // The report that is shown: whose it is, its parts as HTML, its headings and its sources.
 let paper
@@ -105,7 +105,7 @@ const paperOf = (t) => {
   cites = new Map()
   noted = true
   const all = footnotes(anon(t.note).split(/\r?\n/)),
-    note = { key: t.key, to: topicTo(t), base: wide() ? 2 : 1, levels: [], heads: [], grids: 0 },
+    note = { key: t.key, to: topicTo(t), base: 1, levels: [], heads: [], grids: 0 },
     [from, to] = boxOf(all),
     before = blocks(all.slice(0, from), note),
     box = boxHtml(all.slice(from, to), note),
@@ -117,12 +117,9 @@ const paperOf = (t) => {
       .split(/\s+/)
       .filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
     texts = [...feet.values()],
-    came = resultsHtml(t),
     said = topicFeedback(t)
   // A mark in the text of a footnote stays as it is written.
   feet = new Map()
-  // What came of the report is its last heading of the contents.
-  if (came) note.heads.push({ level: 2, words: 'Results' })
   return {
     ...note,
     before,
@@ -130,10 +127,7 @@ const paperOf = (t) => {
     inBox,
     // A line across before a heading parts nothing that the heading does not.
     rest: sections(together(rest)).replace(/<hr>(?=(<\/div><\/section>)?<section>)/g, ''),
-    came:
-      came &&
-      `<section><h${note.base + 1} id="head-${note.heads.length}" class="s2" tabindex="-1">Results</h${note.base + 1}><div>${came}</div></section>`,
-    said: said && `<section><h${note.base + 1} class="s2">Feedback</h${note.base + 1}><div>${said}</div></section>`,
+    said: said && `<section><h2 class="s2">Feedback</h2><div>${said}</div></section>`,
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }
@@ -145,7 +139,7 @@ const contents = () =>
     .join('')
 
 const sourcesHtml = () =>
-  `<section id="sources" class="src"><h${paper.base + 1} class="s2">Sources <span class="d">${paper.sources.length}</span></h${paper.base + 1}><ol>${paper.sources
+  `<section id="sources" class="src"><h2 class="hh">Sources <span class="d">${paper.sources.length}</span></h2><ol>${paper.sources
     .map(
       (x) =>
         `<li id="source-${x.k}" tabindex="-1"><span class="d">${x.k}</span><div>${x.to ? `<a href="${e(x.to)}">${x.title}</a><span class="d">${x.says}</span>` : x.text}</div>${x.seen ? `<button data-cite="${x.k}" aria-label="Back to the text of source ${x.k}">To the text</button>` : ''}</li>`,
@@ -164,12 +158,12 @@ const whenHtml = (t) =>
   )}</p>`
 
 // `broad` where the contents and what stands behind the report have a column of their own.
-const reportHtml = (t, title, broad) =>
-  `<article class="whole report">${title}${whenHtml(t)}${t.schedules
+const reportHtml = (t, broad) =>
+  `<article class="whole report">${whenHtml(t)}${t.schedules
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
-    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.came}${paper.said}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
+    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.said}${broad || !isAsked(t) ? '' : behind(t)}</article>`
 
 // The heading that is being read is marked in the contents: the last one that reached the top of what scrolls, or the one that was
 // pressed until the place changes, since a heading near the end may not reach the top.

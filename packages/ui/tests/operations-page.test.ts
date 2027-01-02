@@ -215,7 +215,7 @@ test('the lists of a product stand as they are written beside its limits, after 
   for (const empty of [[], [lists[1]]]) assert.equal(await beside({ lists: empty }), false)
 })
 
-test('the value of a row of a short list shrinks and wraps, and its title keeps a share of the row; a row of Research keeps its value whole', async () => {
+test('the value of a row of a short list shrinks and wraps, and its title keeps a share of the row; a row of research keeps its value whole', async () => {
   const { html } = await open(files(product({ lists: [{ title: 'Calls', rows: [{ title: 'Example site', value: 'long '.repeat(20) }] }] })))
   // The rules below reach the title and the value by these classes.
   assert.match(
@@ -258,10 +258,10 @@ test('a title with marks inside an address has one name in the link of a limit a
     const as = { tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
     const at = await open(files(product()), as)
     const link = limits(at.html())[0]![2]
-    const row = (html: string) => text(/<a class="card"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
-    const list = row(at.go('#tasks'))
-    const opened = await open(files(product()), { ...as, hash: '#tasks?task=shop/broken-limit-errors' })
-    const heading = text(/<h2><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
+    const row = (html: string) => text(/<a class="card"[^>]*>[\s\S]*?<span data-fit="" class="t">([\s\S]*?)<\/span>/.exec(html)![1]!)
+    const list = row(at.go('#goals?other=shop'))
+    const opened = await open(files(product()), { ...as, hash: '#goals?task=shop/broken-limit-errors' })
+    const heading = text(/<h2 id="mid" tabindex="-1"><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
     assert.deepEqual({ link, list, heading }, { link: name, list: name, heading: name })
   }
 })
@@ -269,16 +269,31 @@ test('a title with marks inside an address has one name in the link of a limit a
 test('a file that is left out is named with why; in one column the list stands first and a product at its own address, and beside the list the chosen one stays', async () => {
   const shown = files(product(), product({ product: 'other', title: 'Other' }))
   const out = await open({ ...files(), refused: [{ project: 'shop', file: 'a.yml', why: 'title is no text' }], more: [{ project: 'library', count: 2 }] })
-  assert.equal(text(out.html()), 'Operations shop/a.yml is left out: title is no text 2 files of library/operations are not read.')
-  assert.equal(text((await open(files())).html()), 'Operations No product is measured yet.')
+  assert.equal(text(out.html()), 'Operations shop/a.yml is left out: title is no text 2 files of library/operations are not read. Schedule')
+  assert.equal(text((await open(files())).html()), 'Operations No product is measured yet. Schedule')
   const phone = await open(shown, { width: 402 })
   assert.deepEqual([rows(phone.html()).length, phone.html().includes('lane-product-')], [2, false])
   assert.match(text(phone.go('#operations?product=shop/other')), /^Operations Other shop /)
   const wide = await open(shown)
   wide.go('#operations?product=shop/other')
-  wide.go('#research')
+  wide.go('#goals')
   wide.go('#operations')
   assert.equal(/id="product-([^"]*)"[^>]* aria-current="true"/.exec(wide.html())?.[1], 'shop/other')
+})
+
+test('the calendar of the questions stands behind a row below the products, also where one product stands alone, and is a page of its own in one column', async () => {
+  const href = /<a class="it" id="schedule" href="([^"]*)"/
+  for (const products of [[product()], [product(), product({ product: 'other', title: 'Other' })], []])
+    for (const width of [402, 1280]) {
+      const at = await open(files(...products), { width })
+      const html = at.html()
+      const to = href.exec(html)![1]!
+      assert.ok(html.indexOf('id="schedule"') > html.lastIndexOf('id="product-'), 'below the products')
+      assert.equal(to, '#operations?schedule')
+      const shown = at.go(to)
+      assert.match(text(shown), width === 402 ? /^Operations Schedule Being asked now / : /^Operations .* Schedule Schedule Being asked now /)
+      assert.equal(/id="schedule"[^>]* aria-current="true"/.test(shown), width > 820)
+    }
 })
 
 test('the words of a file are shown as text', async () => {

@@ -15,24 +15,6 @@
   overflow-wrap: anywhere;
 }
 
-/* A row of the list: its short name, at the right of its first line its day or number, and below it the small line of a Topic. */
-.one > span:first-of-type {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--s5);
-  align-items: baseline;
-}
-.one .t {
-  flex: 1;
-}
-.one .d + .d {
-  flex: 0 0 100%;
-}
-.one .t + .d {
-  flex: none;
-  margin-left: auto;
-}
-
 /* A direction that is starting leads nowhere yet. */
 .still:hover {
   background: none;
@@ -47,11 +29,6 @@
 /* What came of a report, with its answers below it. */
 .came + .came {
   margin-top: var(--s5);
-}
-
-/* How far an outline is takes a second line rather than being cut. */
-.an.one .d {
-  white-space: normal;
 }
 
 /* An insight that is read whole. */
@@ -83,12 +60,12 @@ h4.hh {
   align-items: baseline;
 }
 
-/* What the middle shows in place of a report: parts under headings of their own. */
-.behind > section > .hh {
+/* What has parts under headings of their own: a goal, a task, and what stands behind a report or beside it. */
+:is(.behind, .pair) > section > .hh {
   margin: var(--s8) 0 var(--s4);
 }
-.behind > section > .hh,
-.behind > details > summary > h3 {
+:is(.behind, .pair) > section > .hh,
+.behind > details > summary > :is(h2, h3) {
   font-size: var(--body);
   font-weight: var(--strong);
   color: var(--ink);

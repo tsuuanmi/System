@@ -160,7 +160,7 @@ export function view(answers: Answers) {
     return items.map((item) => {
       const { id, title, when, state, because, stalled } = item
       // Only `todo.list` gives these; an item of `status` has none.
-      const { works: made, pulls: own, doneAt } = item as Partial<ListItem>
+      const { works: made, pulls: own, doneAt, goal } = item as Partial<ListItem>
       const words = because.split(WAITS)[0]!
       const named = words.match(/w-[0-9a-f]{16}/g) ?? []
       // A waiting item has a Work that runs only while the operator is asked, so one that other words name is another's.
@@ -176,6 +176,8 @@ export function view(answers: Answers) {
         when,
         because,
         doneAt,
+        /** The direction that it is for, as `<project>/<direction>`. Without `works` it is not known whether it has one. */
+        goal,
         column:
           when.startsWith('after-') && (state === 'waiting' || state === 'to do')
             ? ('later' as const)
@@ -218,6 +220,7 @@ export function view(answers: Answers) {
         when: 'now',
         because: `${id} runs`,
         doneAt: undefined,
+        goal: undefined,
         column: 'progress',
         runs: [id],
         pulls: [],

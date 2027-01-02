@@ -1,6 +1,5 @@
-// What the dialog shows and what stands beside the list of Tasks: a task by its Project and ID, how many of its changes are shown, and the
-// Works that were read. Another page leaves the second as it is.
-let T, P
+// The task that is open: its Project and ID, how many of its changes are shown, and the Works that were read.
+let P
 // `attest` and `engineering` are no Workflows of this release: their labels are for the Works of them that a Host has stored.
 const KIND = {
     development: 'Development',
@@ -417,9 +416,7 @@ const known = (info, w) => {
 
 // Why the steps of a Work are not there, or what became of it: nothing where all is well.
 const stateOf = (X, info, w, x) => {
-  const again = X === P ? '' : 'open the task again',
-    button = again ? '' : ' <button data-older="again">Read again</button>',
-    ran = `Its steps were read while it ran${!again ? '' : `: ${again} to read its end`}.`
+  const button = ' <button data-older="again">Read again</button>'
   // What is known without the steps.
   const bare0 = dim(
     [
@@ -433,7 +430,7 @@ const stateOf = (X, info, w, x) => {
   )
   if (!w) {
     if (X.busy) return '<p class="d">Reading its steps…</p>'
-    return bare0 + (X.failed ? '' : `<p class="d">Its steps were not read${again && ': ' + again}.${button}</p>`)
+    return bare0 + (X.failed ? '' : `<p class="d">Its steps were not read.${button}</p>`)
   }
   if (w.failed) return bare0 + bad(`Its steps could not be read: ${w.failed}.`)
   const runs = w.steps.some((s) => s.state === 'running'),
@@ -441,7 +438,7 @@ const stateOf = (X, info, w, x) => {
     ended =
       !brokeAt(w) &&
       [!['running', 'succeeded'].includes(x.status) && `${own(ENDED, x.status) || x.status}.`, endedBy(w)].filter(Boolean).join(' ')
-  return `${ended ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(ended)}</p>` : ''}${x.stale ? `<p class="d">${ran}${button}</p>` : dim(!runs && w.waiting && 'Waiting for ' + because(w.waiting))}`
+  return `${ended ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(ended)}</p>` : ''}${x.stale ? `<p class="d">Its steps were read while it ran.${button}</p>` : dim(!runs && w.waiting && 'Waiting for ' + because(w.waiting))}`
 }
 
 const about = (name, html) => (html ? `<section><h3 class="hh">${name}</h3><div>${html}</div></section>` : '')
@@ -449,7 +446,7 @@ const about = (name, html) => (html ? `<section><h3 class="hh">${name}</h3><div>
 // A change with its reviews and repairs, or another Work alone: why, what changed, how it went, and behind a press the evidence. `prs`
 // are the pull requests that stand above it.
 const chainHtml = (X, chain, prs) => {
-  gridsOf = (X === T ? 'dlg-' : '') + chain[0].id
+  gridsOf = chain[0].id
   grids = 0
   rounds = {}
   const [first] = chain,

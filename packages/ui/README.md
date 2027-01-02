@@ -1,16 +1,16 @@
 ---
 summary: The dashboard - one page that shows how System is doing
-covers: [packages/ui/src/text.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/directions.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/outline.js, packages/ui/src/page/script/press.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css]
+covers: [packages/ui/src/text.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/outline.js, packages/ui/src/page/script/press.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/topics.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/topics.css]
 ---
 # ui
 
-It shows how System is doing. When set up for it, it also signs in the Accounts of websites and takes your answers on Research.
+It shows how System is doing. When set up for it, it also signs in the Accounts of websites and takes your answers on research.
 
 ## How it works
 
 1. The row `ui` starts the page as a process beside the Host.
 2. `tailscale serve` gives it an HTTPS address inside your tailnet. The server asks the Host.
-3. A press that stores a login changes files of the Host. A press on Research leaves a file, which the Host takes where the Project is given to it, else a program outside it.
+3. A press that stores a login changes files of the Host. A press on research leaves a file, which the Host takes where the Project is given to it, else a program outside it.
 
 ## Contract
 
@@ -31,7 +31,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 | Sign one in | [Store a login](docs/store-a-login.md) |
 | Know what the row starts | [The row](docs/settings.md) |
 | Read the row's log | [The log](../beside/docs/address-and-log.md#the-log) |
-| Answer Research on the page | [Answer Research](docs/answer-research.md) |
+| Answer research on the page | [Answer research](docs/answer-research.md) |
 | See who can press | [Who can reach it](docs/who-can-reach-it.md) |
 | Start it by hand | [Run it by hand](docs/run-by-hand.md) |
 | Change its looks | [Change the page](docs/change-the-page.md) |
@@ -48,8 +48,8 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |
 | `names` | `ui/names.json` | The [names file](src/names.ts), a path from the Host home |
-| `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#research). Needs `serve` |
+| `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#goals). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
-| `feedback` | `false` | `true`: [answer Research on the page](docs/answer-research.md). Needs `serve` and `schedules` |
+| `feedback` | `false` | `true`: [answer research on the page](docs/answer-research.md). Needs `serve` and `schedules` |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.

@@ -45,14 +45,17 @@
       min-height: 0;
     }
     .cols.two {
-      grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+      grid-template-columns: min(400px, 37%) minmax(0, 1fr);
     }
-    /* Research: its list, what was chosen and, where the window has the room, the contents of a report. */
-    .cols.res {
-      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    /* A report: its contents where the window has the room, its text, and what stands beside it. */
+    .cols.beside {
+      grid-template-columns: minmax(0, 1fr) 280px;
     }
     .cols.broad {
-      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) 260px;
+      grid-template-columns: 220px minmax(0, 1fr) 320px;
+    }
+    .cols.res {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
     }
     .lane {
       overflow: auto;
@@ -114,7 +117,7 @@
       max-height: none;
       border-top: 0;
     }
-    /* Only what waits on Research is in the list: the Accounts stand beside it. */
+    /* Only what waits on research is in the list: the Accounts stand beside it. */
     .cols.home.only {
       grid-template-rows: minmax(0, 1fr);
     }

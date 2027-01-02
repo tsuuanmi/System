@@ -102,13 +102,10 @@ const standing = (t) => {
 // When a task was done: a list that was written by hand has the day alone.
 const doneOn = (t) => (!t.doneAt ? '' : ' ' + (t.doneAt.length > 10 ? moment : dayOf)(t.doneAt))
 
-// A task, in its dialog and beside the list: its Project and whole name, why it stands there, its facts, and its Works in order.
+// A task that is opened: its Project and whole name, and apart from these why it stands there, its facts, and its Works in order.
 const taskHtml = (X) => {
-  const t = D.tasks.find((t) => t.project === X.project && t.id === X.id)
-  // Not in a list that was read whole, or of a Project that no list could be of.
-  // `status` cuts a long ID and ends it with "…", so the open task may be that one.
-  if (!t)
-    return `<h2>Task</h2><p class="d">${!D.tasks.some((x) => x.project === X.project && x.id.endsWith('…') && X.id.startsWith(x.id.slice(0, -1))) && (D.tasksWhole.includes(X.project) || (!D.listsUnknown && !D.listsLeft && !D.projects.includes(X.project))) ? 'This task is not in the list.' : 'The task list is not known, so this task cannot be shown.'}</p>`
+  const t = taskAt(X.project, X.id)
+  if (!t) return ['Task', '<p class="d">The task list is not known, so this task cannot be shown.</p>']
   const prs = (t.prs || t.pulls).map(
     (p) => out0(p.url, `PR ${e(p.number)}`) + (!t.prs ? '' : ' ' + (p.state ? e(p.state) : 'state not known: ' + e(p.unknown))),
   )
@@ -138,38 +135,25 @@ const taskHtml = (X) => {
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
     ].filter(Boolean)
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}</p>`}${works}`
+  return [
+    `<span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}`,
+    `<div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}</p>`}${works}`,
+  ]
 }
 
-// Written again, the dialog keeps its place and the focus.
-const rewrite = (h) => {
-  const d = $('dlg'),
-    at = d.scrollTop,
-    frames = [...d.querySelectorAll('.frame[id]')].map((x) => [x.id, x.scrollLeft]),
-    f = key(document.activeElement)
-  d.innerHTML = h + CLOSE
-  const t = d.querySelector('h2')
-  t.id = 'dh'
-  t.tabIndex = -1
-  d.scrollTop = at
-  for (const [id, x] of frames) Object.assign(d.querySelector('#' + id) || {}, { scrollLeft: x })
-  if (f) d.querySelector(f)?.focus({ preventScroll: true })
+// What is read of the Works of the task that is open, the changes 10 at a time.
+const stand = (project, id) => {
+  if (P?.project !== project || P.id !== id) P = { project, id, want: 10, full: new Map(), busy: false, failed: '' }
+  return P
 }
-const paint = (first) => (first ? show : rewrite)(taskHtml(T))
-
-// What is read of the Works of a task, the changes 10 at a time.
-const reader = (of) => ({ ...of, want: 10, full: new Map(), busy: false, failed: '' })
-
-// What was read is written where it is shown: on the page for what stands beside a list, else in the dialog.
 const repaint = (X) => {
-  if (X && beside() && X === P) draw()
-  else if (X === T && $('dlg').open) paint()
+  if (X === P && view0() === 'goals') draw()
 }
 
 // The Works of the changes that are shown are read, those not read yet or all of them `again`, in as few asks as the dashboard takes.
 const readWorks = async (mine, again) => {
   mine.begun = true
-  const of = D.tasks.find((t) => t.project === mine.project && t.id === mine.id),
+  const of = taskAt(mine.project, mine.id),
     ids = chains(mine, of?.works || [], of?.prs || of?.pulls)
       .slice(0, mine.want)
       .flatMap((chain) => chain.map((c) => c.id))
@@ -195,22 +179,4 @@ const readWorks = async (mine, again) => {
   }
   mine.busy = false
   repaint(mine)
-}
-
-// The dialog follows the address, but where the task of the address stands beside the list.
-const sync = () => {
-  const k = beside() ? undefined : named0()
-  if (beside() && P && !P.begun) readWorks(P)
-  if (!k) {
-    if (T) {
-      T = undefined
-      if ($('dlg').open) $('dlg').close()
-    }
-    return
-  }
-  if (!D?.at) return
-  if (T && T.project === k[0] && T.id === k[1] && $('dlg').open) return paint()
-  T = reader({ project: k[0], id: k[1] })
-  paint(true)
-  readWorks(T)
 }

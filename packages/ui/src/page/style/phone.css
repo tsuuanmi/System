@@ -26,9 +26,6 @@
   #view summary {
     min-height: 44px;
   }
-  .g > summary + .d {
-    margin: 0 0 var(--s3);
-  }
   #pj {
     margin: 0 calc(-1 * var(--s5));
   }

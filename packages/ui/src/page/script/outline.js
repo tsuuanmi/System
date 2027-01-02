@@ -34,24 +34,22 @@ const asText = (t) => e(anon(t))
 
 const provenSays = (level) => (level ? `evidence ${level === 'unknown' ? 'not known' : level}` : '')
 
-// The points, of which one with an answer opens to it, then the changes to the outline.
+// The point `i` of the outline of a Topic with its state. One with an answer opens to it.
+const pointRow = (t, p, i) => {
+  const word = cap1(POINTS[p.state]),
+    k = e(`${t.key}/${i}`)
+  return p.answer
+    ? `<button class="it full" id="point-${k}" data-point="${k}"><span><span class="t">${asText(p.ask)}</span></span><span class="st">${word}</span></button>`
+    : factRow(asText(p.ask), word)
+}
+
+// The points, then the changes to the outline.
 const outlineHtml = (t, h) => {
   const o = t.outline,
     unread = unlined(t)
   if (!o) return unread && headedBy(h, 'Outline', none('Not known.') + unread)
   return (
-    headedBy(
-      h,
-      'Outline',
-      o.points
-        .map((p, i) => {
-          const word = cap1(POINTS[p.state])
-          return p.answer
-            ? `<button class="it full" id="point-${e(t.key)}/${i}" data-point="${e(t.key)}/${i}"><span><span class="t">${asText(p.ask)}</span></span><span class="st">${word}</span></button>`
-            : factRow(asText(p.ask), word)
-        })
-        .join('') || none('No points yet.'),
-    ) +
+    headedBy(h, 'Outline', o.points.map((p, i) => pointRow(t, p, i)).join('') || none('No points yet.')) +
     (o.amendments.length
       ? headedBy(
           below(h),
