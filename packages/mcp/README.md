@@ -1,5 +1,5 @@
 ---
-summary: Offers the operations of a Host as MCP tools, on stdio and over HTTP, and one model's answers on a machine without a Host
+summary: Offers the operations of a Host as MCP tools, and System's skills, on stdio and over HTTP, and one model's answers on a machine without a Host
 covers: [packages/mcp/src/index.ts]
 ---
 # mcp
@@ -8,14 +8,14 @@ The MCP route to a Host: a server with one tool for each operation of the client
 
 ## How it works
 
-A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/serve-devices.md). `createServer` registers a tool for each operation that the [mode](docs/connect-a-client.md#modes) serves, and the two of the notes for a device with `notes`, and a call goes to the Host through the socket in the Host home.
+A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/serve-devices.md). `createServer` registers a tool for each operation that the [mode](docs/connect-a-client.md#modes) serves, and the two of the notes for a device with `notes`, and a call goes to the Host through the socket in the Host home. Beside the tools it serves [the common skills](docs/connect-a-client.md#the-skills), which it reads from its own release.
 
 ## Contract
 
 - No tool asks for a confirmation or an Approval.
 - The server passes on fields and texts it does not know: a session keeps it while the Host is updated.
-- A session on stdio that a release started [takes the tools of the release](docs/connect-a-client.md#after-an-update) that `current` names. Its mode never gives it an operation that it did not have at its start.
-- The `instructions` name the [steps of a research](../../docs/operations/ask-for-research.md) and are the home of the choice of a Workflow, which comes first: Claude Code cuts them [after 4,096 characters](https://code.claude.com/docs/en/mcp.md).
+- A session on stdio that a release started [takes the tools and the skills of the release](docs/connect-a-client.md#after-an-update) that `current` names. Its mode never gives it an operation that it did not have at its start.
+- The `instructions` of each mode send a session to the skill `system`, and to `skill_read` for it. Those of the full mode name the [steps of a research](../../docs/operations/ask-for-research.md) and are the home of the choice of a Workflow, which comes first: Claude Code cuts them [after 4,096 characters](https://code.claude.com/docs/en/mcp.md).
 - `bin/mcp.ts` writes only protocol messages to stdout.
 - The settings hold only the SHA-256 of a token, and no refusal of a config repeats a value of it.
 

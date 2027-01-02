@@ -7,6 +7,7 @@
 import type { AddressInfo } from 'node:net'
 import { readOnlySession } from '@system/api'
 import { hostHome, request, socketPath } from '@system/api/socket'
+import { startingSkills } from '../src/extension.ts'
 import { createHttp } from '../src/http.ts'
 import { createServer } from '../src/index.ts'
 import type { Device } from '../src/row.ts'
@@ -17,7 +18,13 @@ if (!path || !devices || !process.send) {
   process.exit(2)
 }
 process.on('disconnect', () => process.exit(0))
+const skills = await startingSkills()
 const server = createHttp(path, JSON.parse(devices) as Device[], ({ name, mode, notes }) =>
-  createServer((operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : readOnlySession), mode, notes),
+  createServer(
+    (operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : readOnlySession),
+    skills,
+    mode,
+    notes,
+  ),
 )
 server.listen(0, '127.0.0.1', () => process.stdout.write(`mcp: http://127.0.0.1:${(server.address() as AddressInfo).port}/\n`))

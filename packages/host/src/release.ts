@@ -14,7 +14,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
@@ -29,7 +28,7 @@ import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, GitError, removeWorktree, resolve } from '@system/git'
-import { parse } from 'yaml'
+import { commonSkills } from '@system/mcp/skills'
 import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
 
@@ -192,18 +191,7 @@ function linkSkills(home: string, release: string): void {
   }
   try {
     if (!existsSync(dirname(current)) || realpathSync(dirname(current)) !== home) return
-    const own = join('packages', 'mcp', 'skills')
-    const workflow = join(release, 'packages', 'work', 'workflows', 'development.yml')
-    // An earlier release can lack either.
-    const steps = existsSync(workflow) ? (parse(readFileSync(workflow, 'utf8')) as { steps: { skills?: string[] }[] }).steps : []
-    const skills = [
-      ...(existsSync(join(release, own))
-        ? readdirSync(join(release, own), { withFileTypes: true })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => join(own, entry.name))
-        : []),
-      ...steps.flatMap((step) => step.skills ?? []).map((name) => join('.agents', 'skills', name)),
-    ]
+    const skills = commonSkills(release)
     const there = (client: string) => client === '.agents' || existsSync(join(user, client))
     // Where each client reads instructions for every project; `.agents` is the place that names no client.
     const instructed = [['.agents'], ['.claude', 'rules'], ['.codex'], [join('.gemini', 'config')]] as [string, string?][]

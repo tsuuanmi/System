@@ -11,7 +11,7 @@ export interface Client {
   lines: string[]
   /** What the server wrote to stderr so far. */
   errors(): string
-  /** The result of the `initialize` handshake. */
+  /** The result of the `initialize` handshake, or of `server/discover` for a client of 2026-07-28. */
   initialized: any
   /** Send one request and wait for its reply, 60 seconds unless told otherwise. */
   rpc(method: string, params?: unknown, timeoutMs?: number): Promise<{ result?: any; error?: any }>
@@ -21,8 +21,8 @@ export interface Client {
   close(): void
 }
 
-/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. `node` has options of Node for its process, `entry` the file that it runs. */
-export async function connect(t: TestContext, home: string, args: string[] = [], node: string[] = [], entry = ENTRY): Promise<Client> {
+/** Start the server with `args` against the Host of `home` and open the session as a client of `form` does. `node` has options of Node for its process, `entry` the file that it runs. */
+export async function connect(t: TestContext, home: string, args: string[] = [], node: string[] = [], entry = ENTRY, form: Form = '2025'): Promise<Client> {
   const child = spawn(process.execPath, [...node, entry, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
   const lines: string[] = []
   const waiting = new Map<number, (message: any) => void>()
@@ -35,6 +35,9 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
   })
   let errors = ''
   child.stderr.setEncoding('utf8').on('data', (text) => (errors += text))
+  /** Ends the wait for each reply that a server which ended no longer gives. */
+  const ended = new Map<number, () => void>()
+  child.once('close', () => ended.forEach((end) => end()))
   const close = () => void child.kill()
   t.after(close)
   let next = 0
@@ -42,11 +45,12 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
     new Promise<any>((resolve, reject) => {
       const id = ++next
       const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)
-      waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      waiting.set(id, (message) => (clearTimeout(timer), ended.delete(id), resolve(message)))
+      ended.set(id, () => (clearTimeout(timer), reject(new Error(`the server ended before its reply to ${method}: ${errors}`))))
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: form === '2025' ? params : stateless(method, params).params })}\n`)
     })
-  const initialized = (await rpc('initialize', INITIALIZE)).result
-  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+  const initialized = (await (form === '2025' ? rpc('initialize', INITIALIZE) : rpc('server/discover'))).result
+  if (form === '2025') child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
   return {
     lines,
     errors: () => errors,
@@ -60,9 +64,10 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
 /** What a client of the stateless protocol 2026-07-28 adds to each request: the headers, and the envelope in `params`. */
 function stateless(method: string, params: unknown) {
   const version = '2026-07-28'
-  const given = (params ?? {}) as { name?: string }
+  const given = (params ?? {}) as { name?: string; uri?: string }
+  const named = given.name ?? given.uri
   return {
-    headers: { 'mcp-protocol-version': version, 'mcp-method': method, ...(given.name === undefined ? {} : { 'mcp-name': given.name }) },
+    headers: { 'mcp-protocol-version': version, 'mcp-method': method, ...(named === undefined ? {} : { 'mcp-name': named }) },
     params: {
       ...given,
       _meta: {

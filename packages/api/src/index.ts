@@ -1988,6 +1988,39 @@ export const operations = {
       })
       .strict(),
   }),
+  'skill.read': operation({
+    summary:
+      'Read a skill of System, or a page that a skill or another page names, as the release that the Host runs has it: for a session that lacks the skill or the files. Without page, list the common skills and when each is for use.',
+    read: true,
+    params: z
+      .object({
+        page: z
+          .string()
+          .optional()
+          .describe(
+            "The name of a common skill, such as system, or the path in System's repository of a Markdown file under docs/, packages/ or .agents/, such as docs/operations/write-a-task.md.",
+          ),
+      })
+      .strict(),
+    result: z
+      .object({
+        pages: z.array(
+          z
+            .object({
+              path: z.string(),
+              name: z.string().optional().describe('Of a skill in the list, as is description.'),
+              description: z.string().optional(),
+              text: z.string().optional().describe('The whole page, when one was asked for.'),
+            })
+            .strict(),
+        ),
+        unreadable: z
+          .array(z.object({ path: z.string(), name: z.string(), reason: z.string() }).strict())
+          .optional()
+          .describe('Beside the list: each common skill that is missing or malformed, and why.'),
+      })
+      .strict(),
+  }),
 } as const
 
 export type OperationName = keyof typeof operations

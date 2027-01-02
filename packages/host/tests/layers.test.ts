@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test'
 import { SyntaxKind } from 'typescript/ast'
 import { isExportDeclaration, isImportDeclaration, isImportTypeNode, isStringLiteralLikeNode } from 'typescript/ast/is'
 import { API } from 'typescript/sync'
-import { ALSO, EVERYTHING, reached } from '../../../scripts/tests.ts'
+import { ALSO, EVERYTHING, reached, testsOf } from '../../../scripts/tests.ts'
 
 const packages = resolve(import.meta.dirname, '..', '..')
 
@@ -96,6 +96,18 @@ test('the choice of the tests of a change still reaches what no import shows, an
   }
   assert.ok(!reaches('work/tests/rounds', '.agents/skills/release/SKILL.md'), 'a skill that no step names')
   assert.ok(!reaches('work/tests/work', 'packages/ui/src/page/index.html'), 'a choice of everything is no choice')
+  // The first is one that a change adds.
+  for (const skill of [
+    'packages/mcp/skills/added',
+    'packages/mcp/skills/system',
+    'packages/mcp/skills/intent',
+    '.agents/skills/test',
+    '.agents/skills/verify',
+  ]) {
+    const chosen = testsOf([`${skill}/SKILL.md`])
+    for (const reader of ['mcp/tests/mcp', 'host/tests/skills', 'host/tests/mcp'])
+      assert.ok(chosen.includes(`packages/${reader}.test.ts`), `${reader}: the common skill ${skill}`)
+  }
 })
 
 /** An empty repository with a copy of these scripts. */
@@ -136,6 +148,7 @@ test('the command of the choice counts deleted files and files not committed amo
 import '@system/b/plain'
 import '@system/b/wild/one'
 join(import.meta.dirname, '..', 'bin', 'started.ts')
+join(import.meta.dirname, '..', 'data', 'named.md')
 `,
   )
   write(
@@ -149,14 +162,14 @@ f('.', '../data/after-one.txt')
   )
   const data = ['resolved', 'joined', 'after-empty', 'after-one'].map((name) => `a/data/${name}.txt`)
   const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', ...data]
-  for (const file of only) write(`packages/${file}`)
+  for (const file of [...only, 'a/data/named.md']) write(`packages/${file}`)
   // Imports that fail: the package has no such export, or the export names no file.
   write('packages/c/package.json', '{"exports":{"./lost":"./src/lost.ts"}}')
   for (const name of ['gone', 'lost']) write(`packages/a/tests/${name}.test.ts`, `import '@system/c/${name}'\n`)
   // A directory that `ALSO` names.
   write('packages/work/package.json', '{}')
   write('packages/work/src/workflows.ts')
-  write('packages/work/workflows/gone.yml')
+  for (const name of ['gone.yml', 'gone.md']) write(`packages/work/workflows/${name}`)
   write('packages/work/tests/flows.test.ts', `import '../src/workflows.ts'\n`)
   git('update-ref', 'refs/remotes/origin/dev', commit())
   for (const file of ['a/src/committed.ts', 'work/workflows/gone.yml']) rmSync(join(root, 'packages', file))
@@ -175,6 +188,15 @@ f('.', '../data/after-one.txt')
   assert.equal(chosen(root), lines('a/committed', 'a/new', 'a/uncommitted', 'work/flows'))
   assert.equal(chosen(join(root, 'packages/a/src'), 'committed.ts'), lines('a/committed'), 'a named file, from where it is named')
   for (const file of only) assert.equal(chosen(root, `packages/${file}`), lines('a/entry'), file)
+  assert.equal(chosen(root, 'packages/a/data/named.md'), '', 'a document that only a source names')
+  rmSync(join(root, 'packages/work/workflows/gone.md'))
+  write('packages/work/workflows/deep/new.md')
+  for (const name of ['gone', 'deep/new'])
+    assert.equal(
+      chosen(root, `packages/work/workflows/${name}.md`),
+      lines('work/flows'),
+      `${name}: a document of a directory that the table names for a source`,
+    )
   assert.equal(chosen(root, 'packages/c/package.json'), lines('a/gone', 'a/lost'), 'the exports of a package, for an import that they no longer serve')
   assert.equal(chosen(root, 'package.json').trim().split('\n').length, 8, 'a file that can change every test')
   const unknown = run(root, 'packages/a/src/deep.ts', 'packages/a/src/nowhere.ts')
