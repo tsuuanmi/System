@@ -2014,6 +2014,10 @@ export const operations = {
             })
             .strict(),
         ),
+        unreadable: z
+          .array(z.object({ path: z.string(), name: z.string(), reason: z.string() }).strict())
+          .optional()
+          .describe('Beside the list: each common skill that is missing or malformed, and why.'),
       })
       .strict(),
   }),

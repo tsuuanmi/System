@@ -35,6 +35,9 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
   })
   let errors = ''
   child.stderr.setEncoding('utf8').on('data', (text) => (errors += text))
+  /** Ends the wait for each reply that a server which ended no longer gives. */
+  const ended = new Map<number, () => void>()
+  child.once('close', () => ended.forEach((end) => end()))
   const close = () => void child.kill()
   t.after(close)
   let next = 0
@@ -42,7 +45,8 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
     new Promise<any>((resolve, reject) => {
       const id = ++next
       const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)
-      waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
+      waiting.set(id, (message) => (clearTimeout(timer), ended.delete(id), resolve(message)))
+      ended.set(id, () => (clearTimeout(timer), reject(new Error(`the server ended before its reply to ${method}: ${errors}`))))
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: form === '2025' ? params : stateless(method, params).params })}\n`)
     })
   const initialized = (await (form === '2025' ? rpc('initialize', INITIALIZE) : rpc('server/discover'))).result

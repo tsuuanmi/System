@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError } from '@system/api'
+import { ApiError, operations } from '@system/api'
 import { readSkill } from '../src/skills.ts'
 
 const REPOSITORY = resolve(import.meta.dirname, '..', '..', '..')
@@ -34,7 +34,8 @@ function release(t: TestContext, files: Record<string, string> = {}) {
 
 test('without a page the common skills are listed with their paths and descriptions; a skill is read by its name, and a page by its path', async (t) => {
   const { root } = release(t, { 'docs/operations/a.md': '# A\n', 'docs/verify.md': 'no skill' })
-  const { pages } = await readSkill(root, {})
+  const { pages, ...rest } = await readSkill(root, {})
+  assert.deepEqual(rest, {}, 'nothing of skills that cannot be read')
   assert.deepEqual(Object.fromEntries(pages.map(({ name, path }) => [name, path])), COMMON)
   for (const { name, description, text } of pages) {
     assert.ok(readFileSync(join(root, COMMON[name!]!), 'utf8').includes(`\ndescription: ${description}\n---\n`), name)
@@ -46,6 +47,38 @@ test('without a page the common skills are listed with their paths and descripti
     assert.deepEqual(await readSkill(root, { page: path }), { pages: [{ path, text }] })
   }
   assert.deepEqual(await readSkill(root, { page: 'docs/operations/a.md' }), { pages: [{ path: 'docs/operations/a.md', text: '# A\n' }] })
+})
+
+test('without a page a common skill that is missing or malformed is named with the reason, and the others are listed', async (t) => {
+  const named = /^name: .*\n/m
+  for (const [skill, harm, reason] of [
+    ['verify', (file) => rmSync(dirname(file), { recursive: true }), /^this release has no page \.agents\/skills\/verify\/SKILL\.md$/],
+    ['intent', (file) => rmSync(file), /^this release has no page packages\/mcp\/skills\/intent\/SKILL\.md$/],
+    ['system', (file) => writeFileSync(file, '# Use System\n\n---\ndescription: of the text\n---\n'), /^it does not begin with a header$/],
+    ['system', (file) => writeFileSync(file, '---\nname: system\n'), /^it does not begin with a header$/],
+    ['test', (file) => writeFileSync(file, '---\nname: test\n---\n'), /^its header has no description$/],
+    ['test', (file) => writeFileSync(file, '---\n---\n'), /^its header has no description$/],
+    ['test', (file) => writeFileSync(file, readFileSync(file, 'utf8').replace(named, '$&a: [\n')), /^its header is no YAML: [^\n]+$/],
+  ] as [string, (file: string) => void, RegExp][]) {
+    const { root } = release(t)
+    harm(join(root, COMMON[skill]!))
+    const given = await readSkill(root, {})
+    assert.ok(operations['skill.read'].result.safeParse(given).success, JSON.stringify(given))
+    const { pages, unreadable } = given
+    assert.deepEqual(
+      pages.map(({ name }) => name).sort(),
+      Object.keys(COMMON).filter((name) => name !== skill),
+    )
+    assert.ok(
+      pages.every(({ description }) => description),
+      'each with its description',
+    )
+    assert.deepEqual(
+      unreadable?.map(({ name, path }) => [name, path]),
+      [[skill, COMMON[skill]]],
+    )
+    assert.match(unreadable![0]!.reason, reason)
+  }
 })
 
 test('a path that leaves the release, by `..`, from the root or by a link, or that names no Markdown file of its documents is refused with what is allowed, and a page that is not there is said to be missing', async (t) => {

@@ -19,7 +19,10 @@ On the Host's machine each update of `~/.system` links them where the clients lo
 **A device with a clone in `~/system-skills`** keeps its old texts until you remove it:
 
 1. `find ~/.claude ~/.codex ~/.agents ~/.gemini -type l -lname '*system-skills*' 2>/dev/null` prints the links that lead into it. `rm` each.
-2. `git -C ~/system-skills status --short` prints what you changed there. Keep that elsewhere, then delete the directory.
+2. Look for what only the clone has. Keep elsewhere what these print, then delete the directory:
+   - `git -C ~/system-skills status --short`: changes without a commit.
+   - `git -C ~/system-skills log --oneline --all --reflog HEAD --not --remotes`: commits that were never pushed, also those on no branch.
+   - `git -C ~/system-skills stash list`: stashes.
 3. Start the client again, and [tell it of the common instructions](#the-common-instructions).
 
 ## The common instructions

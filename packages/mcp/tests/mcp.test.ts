@@ -1,15 +1,15 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { operationNames, operations, perform, readOnlySession, type Handlers } from '@system/api'
+import { operationNames, operations, perform, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { until } from '../../host/tests/support/wait.ts'
-import { connect, ENTRY, type Client } from './support/client.ts'
+import { connect, ENTRY, post, type Client } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
@@ -393,6 +393,7 @@ function lay(home: string, name: string, edit = (api: string) => api): void {
   }
   mkdirSync(join(packages, 'mcp/node_modules/@system'))
   symlinkSync(join(packages, 'api'), join(packages, 'mcp/node_modules/@system/api'))
+  symlinkSync(join(PACKAGES, 'beside'), join(packages, 'mcp/node_modules/@system/beside'))
   const table = join(packages, 'api/src/index.ts')
   writeFileSync(table, edit(readFileSync(table, 'utf8')))
 }
@@ -507,7 +508,7 @@ test('a session with --read-only or --submit has no operation more after current
 })
 
 /** What `skills/list` and `resources/read` give of each common skill: its text by its name. The digest and the size that are listed are held to that text. */
-async function skillsOf(c: Client): Promise<Record<string, string>> {
+async function skillsOf(c: Pick<Client, 'rpc'>): Promise<Record<string, string>> {
   const listed = await c.rpc('skills/list')
   assert.ok(listed.result, JSON.stringify(listed))
   const texts: Record<string, string> = {}
@@ -582,6 +583,7 @@ test('after current moved, an open session gives the skills of that release, als
     assert.deepEqual(await skillsOf(c), two, release)
     assert.equal(c.errors().match(/^mcp: this session keeps its skills, /gm)?.length, at + 1, c.errors())
   }
+  assert.match(c.errors(), /skillless gives none: the skill verify: ENOENT/, 'which skill, and why')
   assert.equal(c.errors().replaceAll('loaded\n', '').trimEnd().split('\n').length, 2, c.errors())
   assert.equal(told(), 1)
 
@@ -590,4 +592,51 @@ test('after current moved, an open session gives the skills of that release, als
   await until(() => told() > 1, 'the notice of the skills after the way back', 20_000)
   assert.deepEqual(await skillsOf(c), own)
   assert.equal(told(), 2)
+})
+
+/** The server over HTTP of the release at `root`, for one device that reads, as the row starts it: its address, and what it wrote to stderr so far. */
+async function overHttp(t: TestContext, home: string, root: string, token: string) {
+  const device = { name: 'phone', mode: 'read-only', token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: '2999-12-31' }
+  const env = { SYSTEM_HOME: home, SYSTEM_MCP_PATH: 'p', SYSTEM_MCP_DEVICES: JSON.stringify([device]) }
+  const child = fork(join(root, 'packages/mcp/bin/http.ts'), [], { env, execArgv: [], silent: true })
+  t.after(() => void child.kill())
+  let [out, errors] = ['', '']
+  child.stdout!.setEncoding('utf8').on('data', (text) => (out += text))
+  child.stderr!.setEncoding('utf8').on('data', (text) => (errors += text))
+  await until(() => out.includes('\n') || child.exitCode !== null, 'the server over HTTP listens or ends', 20_000)
+  assert.match(out, /^mcp: http/, `it ended before it served: ${errors}`)
+  return { url: `${out.slice('mcp: '.length).trim()}p`, errors: () => errors }
+}
+
+test('with a common skill that is missing or malformed, the server on stdio and the one over HTTP serve every tool and the other common skills, and each says once which skill it does not serve and why', async (t) => {
+  const home = await withHost(t)
+  const own = inFiles(ROOT)
+  const tool = (name: string) => name.replaceAll('.', '_')
+  for (const [name, release, harm, why] of [
+    ['verify', 'no-directory', (dir) => rmSync(dir, { recursive: true }), 'ENOENT: '],
+    ['intent', 'no-file', (dir) => rmSync(join(dir, 'SKILL.md')), 'SKILL.md is missing'],
+    ['system', 'no-header', (dir) => writeFileSync(join(dir, 'SKILL.md'), '# Use System\n'), 'SKILL.md frontmatter'],
+  ] as [keyof typeof COMMON, string, (dir: string) => void, string][]) {
+    const root = join(home, 'releases', release)
+    lay(home, release)
+    harm(join(root, COMMON[name]))
+    move(home, release)
+    const { [name]: _, ...others } = own
+    const once = (errors: string) => {
+      assert.ok(errors.startsWith(`mcp: the skill ${name} is not served: ${why}`), errors)
+      assert.equal(errors.trimEnd().split('\n').length, 1, errors)
+    }
+
+    const c = await connect(t, home, [], [], join(root, 'packages/mcp/bin/mcp.ts'), '2026-07-28')
+    assert.deepEqual(names(await toolsOf(c)), operationNames.map(tool).sort(), release)
+    assert.deepEqual(await skillsOf(c), others, release)
+    assert.deepEqual((await c.call('work_list', {})).structuredContent, { works: [] })
+    once(c.errors())
+
+    const http = await overHttp(t, home, root, 'an-invented-token')
+    const ask = async (method: string, params?: object) => (await post(http.url, 'an-invented-token', method, params, undefined, '2026-07-28')).message!
+    assert.deepEqual(names((await ask('tools/list')).result.tools), readOnlyOperations.map(tool).sort(), release)
+    assert.deepEqual(await skillsOf({ rpc: ask }), others, release)
+    once(http.errors())
+  }
 })
