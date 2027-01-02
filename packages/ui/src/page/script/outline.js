@@ -107,12 +107,13 @@ const resultHtml = (r, t) =>
       : ''
   }${resultSays(r)}${resultButtons(r)}</div>`
 
-// The results of these Topics that wait, and those answered since the page was opened.
+// The results of these Topics that wait, then their proposed insights, which wait for nobody, and those answered since the page was opened.
 const LEVELS = ['high', 'moderate', 'low', 'very low'],
-  // The best evidence first.
-  rankOf = (r) => LEVELS.indexOf(r.level) + 1 || 9,
+  // The best evidence first, an insight last.
+  rankOf = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
+  standsForYou = (r) => waitsNow(r) || (r.kind === 'insight' && r.state === 'proposed'),
   forYou = (L) => {
-    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => waitsNow(r) || isKept(r))
+    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => standsForYou(r) || isKept(r))
     return inPlace(all.sort((a, b) => rankOf(a) - rankOf(b)))
       .map((r) => resultHtml(r, r.t))
       .join('')
