@@ -278,7 +278,7 @@ test('the Task of a judgement has a mark in the place of each private thing and 
   s.put('research/directions/tides.yml', aims)
   s.texts.set(
     'sha256:result',
-    RESULT.replace('one table a year.', 'one table a year for keeper.').replaceAll(`is ${'o'.repeat(560)}`, `is ${'o'.repeat(470)} heron `),
+    RESULT.replace('one table a year.', 'one table a year for a keeper, keeper@quay.').replaceAll(`is ${'o'.repeat(560)}`, `is ${'o'.repeat(470)} heron `),
   )
   const files = ['directions/tides.yml', 'topics/tables.yml'].map((name) => s.file(`research/${name}`))
   const before = files.map((file) => readFileSync(file, 'utf8'))
@@ -310,7 +310,7 @@ CLAIMS KEPT FROM EARLIER ROUNDS:
 C4 (P2, [private].example): Write to [private] for it.
 
 NEW CLAIMS, each with its quotation:
-C5 (asked for P1, harbour.example): The office prints one table a year for [private].
+C5 (asked for P1, harbour.example): The office prints one table a year for a keeper, [private].
    > A new table appears each January.
 C6 (asked for P1, diary.example): A diary counts two.
    > I have two tables. One is ${'o'.repeat(470)} [pr
@@ -334,6 +334,59 @@ N2 (measure, P1): How long does a print last in [private]? | raised by https://d
     before,
     'what is private stays in the files',
   )
+})
+
+test('a word that only another direction of the Project lists, or one of a Project that the Topic is made from, is in no Task of a judgement, and while one of these cannot be read none is asked for and no answer is taken', async () => {
+  const PRIVATE = /blue[\s-]fin|grey[\s-]seal/i
+  const made = () => {
+    const s = answered({}, { ...TOPIC, from: ['harbour/quays'] })
+    s.put('research/directions/winds.yml', { title: 'Winds', state: 'paused', private: ['Blue Fin'] })
+    s.put('../harbour/research/directions/fish.yml', { title: 'Fish', private: ['Grey Seal'] })
+    s.texts.set('sha256:result', RESULT.replace('one table a year.', 'one table a year for Blue  Fin, in blue-fin, and Grey Seal.'))
+    return s
+  }
+  const s = made()
+  assert.equal(await s.look(), undefined)
+  assert.doesNotMatch(JSON.stringify(s.judged[0]!.task), PRIVATE)
+  assert.match(String(s.judged[0]!.task.context), /one table a year for \[private\], in \[private\], and \[private\]\.\n/)
+  // What was written down before the word was listed, and whose Work nobody knows of, is made anew.
+  const receiptless = made()
+  receiptless.put('research/directions/winds.yml', { title: 'Winds' })
+  await turn(receiptless.home, { ...receiptless.host, judge: () => Promise.reject(new Error('killed')) })
+  assert.match(JSON.stringify(receiptless.state().rounds[1]!.judging!.task), /Blue +Fin/)
+  receiptless.put('research/directions/winds.yml', 'title: [secret')
+  assert.match((await receiptless.look())!, /winds\.yml cannot be used/)
+  assert.equal(receiptless.judged.length, 0)
+  receiptless.put('research/directions/winds.yml', { title: 'Winds', private: ['Blue Fin'] })
+  await receiptless.look()
+  assert.deepEqual([receiptless.judged.length, PRIVATE.test(JSON.stringify(receiptless.judged[0]!.task))], [1, false])
+
+  for (const [path, file] of [
+    ['research/directions/winds.yml', 'garden/research/directions/winds.yml'],
+    ['../harbour/research/directions/fish.yml', 'harbour/research/directions/fish.yml'],
+  ] as const) {
+    const t = made()
+    const good = readFileSync(t.file(path), 'utf8')
+    const isTold = async () => {
+      const why = (await t.look())!
+      assert.ok(why.startsWith(`round 2 has its answers, and is not judged (${file} cannot be used, and it may list what is private: `), why)
+      assert.doesNotMatch(why, /secret/)
+    }
+    t.put(path, 'title: [secret')
+    await isTold()
+    assert.equal(t.judged.length, 0)
+    t.put(path, good)
+    await t.look()
+    // An answer that comes meanwhile waits, and is none that was refused.
+    t.put(path, 'title: [secret')
+    t.answer({ ...ANSWER, points: [], next: [] })
+    await isTold()
+    assert.deepEqual([t.judged.length, t.state().rounds[1]!.judging!.why], [1, undefined])
+    t.put(path, good)
+    await t.look()
+    assert.equal(t.judged.length, 1)
+    assert.ok(t.state().rounds[1]!.ended)
+  }
 })
 
 test('a point of which a judgement changes what it asks is open with nothing of the old answer and is asked next, and an add makes another point', async () => {

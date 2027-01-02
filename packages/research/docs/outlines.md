@@ -32,9 +32,9 @@ A Work that failed or was cancelled is asked for once more too, but is no refuse
 
 ## What is private here
 
-What [no Question may hold](rounds.md#what-is-not-sent), and under `private` the words of every direction of the Project, whatever its state, and of every direction of each other Project that this one lists a Topic of. A word of several parts is also found with hyphens between them, in small letters without marks, as the name of a Topic has it: `acme-works` for `Acme Works`. A Topic whose name holds a single word without its marks is not called by its name in the Task either. A new Topic is not refused for such a word, for it can be another one: `hai` is no sign of `Hải`. A word that is written in another way is not.
+What [no Question may hold](rounds.md#what-is-not-sent), and under `private` the words of every direction of the Project, whatever its state, and of every direction of each other Project that this one lists a Topic of. **The same holds for a [judgement](judgement.md) and a [report](report.md)**, and for these also the words of each Project that the outline names a Topic of in `from`. A word of several parts is also found with hyphens between them, in small letters without marks, as the name of a Topic has it: `acme-works` for `Acme Works`. A Topic whose name holds a single word without its marks is not called by its name in the Task either. A new Topic is not refused for such a word, for it can be another one: `hai` is no sign of `Hải`. A word that is written in another way is not.
 
-While one of these directions cannot be read, nothing is asked and no answer is taken. `from` of an outline keeps the name of a Topic of another Project as it is, for its results are looked up by it.
+While one of these directions cannot be read, nothing is asked and no answer of an outline or a judgement is taken. `from` of an outline keeps the name of a Topic of another Project as it is, for its results are looked up by it.
 
 ## What is written
 

@@ -43,10 +43,12 @@ const NO_LIST = 'this Host has no work list'
 
 /** What a look asks of the work lists, which the Host holds. Each throws an `ApiError` where there is none. */
 export interface WorkLists {
-  /** Adds the item, or finds it there. */
+  /** Adds the item, or finds it there: then its note has this one too. */
   add(item: Parameters<Host['list']>[0]): Promise<void>
-  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. */
-  finished(project: string, items: string[]): Promise<Record<string, string>>
+  /** Takes off an item that nobody began. One that somebody did stays and has the note, once. */
+  takeBack(item: Parameters<Host['takeBack']>[0]): Promise<{ stays: boolean }>
+  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. `gone` are those that are not there. */
+  finished(project: string, items: string[]): Promise<{ done: Record<string, string>; gone: string[] }>
 }
 
 /** Why something is left undone of the directions. Without a `direction` it is of the whole Project, and `fault` is of every one that is given. */
@@ -184,10 +186,18 @@ export function apply(ctx: Context, raw: unknown): void {
           return { refused: error instanceof ApiError ? error.message : 'the item could not be written' }
         }
       },
+      async takeBack(item) {
+        if (!lists) return { refused: NO_LIST }
+        try {
+          return await lists.takeBack(item)
+        } catch (error) {
+          return { refused: error instanceof ApiError ? error.message : 'the item could not be changed' }
+        }
+      },
       async finished({ project, items }) {
         if (!lists) return { refused: NO_LIST }
         try {
-          return { done: await lists.finished(project, items) }
+          return await lists.finished(project, items)
         } catch (error) {
           return { refused: error instanceof ApiError ? error.message : 'the list could not be read' }
         }

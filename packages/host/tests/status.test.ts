@@ -1170,12 +1170,62 @@ test('an approved result of research is one item, and it is done by a merged pul
 `,
   )
   const asked = ['read', 'read-and-merged', 'merged', 'open', 'by-hand', 'reopened', 'serves', 'ahead', 'gone']
-  const done = await lists.finished('repo', asked)
+  const { done, gone } = await lists.finished('repo', asked)
+  assert.deepEqual(gone, ['gone'])
   assert.deepEqual(Object.keys(done).sort(), ['by-hand', 'merged', 'read-and-merged', 'serves'])
   assert.deepEqual([done.merged, done['by-hand']], [at(2 * HOUR), '2026-12-30'])
-  assert.deepEqual(await lists.finished('empty', asked), {})
+  assert.deepEqual(await lists.finished('empty', asked), { done: {}, gone: asked })
   updateState(github, (state) => {
     state.mode = 'unreachable'
   })
-  assert.deepEqual(Object.keys(await lists.finished('repo', asked)).sort(), ['by-hand', 'serves'], 'what the git host does not say is not done')
+  assert.deepEqual(Object.keys((await lists.finished('repo', asked)).done).sort(), ['by-hand', 'serves'], 'what the git host does not say is not done')
+})
+
+test('an approved result that the operator turns down leaves the list while nobody began its item; else the item stays and its note says so once', async (t) => {
+  const works = [record(1, { status: 'cancelled' }, { admitted: { ...change, item: 'has-work' } }), record(2, { status: 'failed' })]
+  const { sources } = board(t, works, [{ number: 1, state: 'CLOSED' }])
+  const tasks = sources.tasks as Tasks
+  const { ahead } = releaseAt(sources.root)
+  const lists = approvedLists(sources.home, sources.root, sources.work, () => tasks)
+  const begun = [
+    'has-work',
+    `names-work, works: [${works[1]!.view.id}]`,
+    'names-no-work-here, works: [w-00000000000000ff]',
+    'pull, pulls: [1]',
+    'doing, doing: paper is ordered',
+    'done, done: 2026-12-30',
+    `waits, waits_until: ${LATER}`,
+    'waits-for, waits_for: doing',
+    `release, release: ${ahead}`,
+    'asked',
+    'answered',
+  ]
+  await todo(sources, 'repo', listing(['untouched, note: Approved, goal: shop/orders', ...begun]))
+  for (const id of ['asked', 'answered']) await tasks.ask({ project: 'repo', id, question: 'Now?', recommend: 'Yes.' }, { ended: false })
+  await tasks.answer({ project: 'repo', id: 'answered', answer: 'Yes' })
+  const ids = begun.map((one) => one.split(',')[0]!)
+  const note = 'Not approved any more.'
+  const take = async (id: string) => (await lists.takeBack({ project: 'repo', id, note })).stays
+  for (const _ of [1, 2]) {
+    assert.deepEqual([await take('untouched'), await take('never-there')], [false, false])
+    for (const id of ids) assert.equal(await take(id), true, id)
+  }
+  const items = tasks.lists().get('repo')!
+  assert.deepEqual(
+    items.map(({ id, note }) => [id, note]),
+    ids.map((id) => [id, note]),
+  )
+  assert.equal(tasks.history({ project: 'repo', id: 'untouched', after: 0, limit: 50 }).changes.at(-1)!.removed, true)
+  assert.equal(tasks.history({ project: 'repo', id: 'pull', after: 0, limit: 50 }).changes.length, 2)
+  // Approved again, the item that stayed says that too, and the one that was removed is there again.
+  const again = { project: 'repo', title: 'T', note: 'Approved again' }
+  for (const id of ['untouched', 'pull', 'pull']) await lists.add({ ...again, id })
+  const noteOf = (name: string) =>
+    tasks
+      .lists()
+      .get('repo')!
+      .find(({ id }) => id === name)!.note
+  assert.deepEqual([noteOf('untouched'), noteOf('pull')], ['Approved again', `${note}\nApproved again`])
+  assert.equal(await take('pull'), true)
+  assert.equal(noteOf('pull'), `${note}\nApproved again\n${note}`, 'the last line is what holds')
 })

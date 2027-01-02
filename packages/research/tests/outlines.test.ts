@@ -584,8 +584,11 @@ test('a word that another direction lists as private, or one of the Project that
     assert.ok(t.reasons()[1]!.includes(why), t.reasons()[1])
     assert.deepEqual(t.files('topics'), ['grey-seal.yml'])
   }
+  // The name of the user that the Host runs as is a word like any other.
+  good[0] = { ...DEPTHS, accept: ['trang của Keeper et al.'] }
   s.answer({ topics: good })
   await s.look()
+  assert.deepEqual(s.yml('topics/depths.yml').accept, ['trang của Keeper et al.'])
   assert.deepEqual(s.files('topics'), ['acme-works.yml', 'den-bien-phao.yml', 'depths.yml', 'grey-seal.yml', 'hai-au-bay.yml'])
 
   // An answer that was taken and waits for the direction is not written with what became private since.

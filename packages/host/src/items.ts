@@ -9,6 +9,7 @@ import type { Client, WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import { itemStates, line, requireProject, standsOf } from './status.ts'
 import type { Item, Tasks } from './tasks.ts'
+import { linkerOf } from './todo.ts'
 
 /** The most that a refusal waits for the git host, and a question or an answer before it is kept and once more after. */
 const WAIT_MS = 3_000
@@ -68,7 +69,17 @@ export function listWrites(
 
 /** The work lists for the results of research that the operator approved, each of which is one item. */
 export function approvedLists(home: string, root: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks): WorkLists {
-  const has = (project: string, id: string) => (tasks().lists().get(project) ?? []).some((one) => one.id === id)
+  const found = (project: string, id: string) => (tasks().lists().get(project) ?? []).find((one) => one.id === id)
+  /** Puts the note below that of the item, unless it is the last there. */
+  const noted = async (project: string, { id, note }: Item, more: string) => {
+    if (!note?.endsWith(more)) await tasks().change({ project, id, note: note ? `${note}\n${more}` : more })
+  }
+  /** Whether somebody did something for the item, as its fields and the Works say. */
+  const isBegun = (project: string, item: Item) => {
+    const { works, pulls } = linkerOf(work.facts().works)(item, project, '')
+    const { doing, release, asked, answered } = item
+    return works.length > 0 || pulls.length > 0 || Boolean(item.works?.length) || [doing, release, asked, answered].some((one) => one !== undefined)
+  }
   return {
     async add(item) {
       const { project, id } = item
@@ -78,16 +89,33 @@ export function approvedLists(home: string, root: string, work: Pick<WorkService
       try {
         await tasks().add(data)
       } catch (error) {
-        // An earlier look, or another client, put it there.
-        if (!has(project, id)) throw error
+        // An earlier look, or another client, put it there. One that stayed when its result was turned down says so, and now this too.
+        const there = found(project, id)
+        if (!there) throw error
+        await noted(project, there, item.note)
       }
+    },
+    async takeBack({ project, id, note }) {
+      const item = found(project, id)
+      if (!item) return { stays: false }
+      const [stands] = isBegun(project, item) ? [] : await standsOf(root, work.facts(), project, [item], tasks().lists().get(project)!, WAIT_MS)
+      // As it is now: a Work may have begun meanwhile.
+      const now = found(project, id)
+      if (!now) return { stays: false }
+      if (stands?.state !== 'to do' || isBegun(project, now)) {
+        await noted(project, now, note)
+        return { stays: true }
+      }
+      await tasks().change({ project, id, remove: true })
+      return { stays: false }
     },
     async finished(project, ids) {
       const list = tasks().lists().get(project) ?? []
       const items = list.filter(({ id }) => ids.includes(id))
-      if (items.length === 0) return {}
+      const gone = ids.filter((id) => !items.some((one) => one.id === id))
+      if (items.length === 0) return { done: {}, gone }
       const stands = await standsOf(root, work.facts(), project, items, list, WAIT_MS)
-      return Object.fromEntries(
+      const done = Object.fromEntries(
         items.flatMap(({ id, done, release }, n) => {
           const { state, doneAt, merged } = stands[n]!
           // A Work that changes no repository ends its item too: what it read is not what was approved.
@@ -95,6 +123,7 @@ export function approvedLists(home: string, root: string, work: Pick<WorkService
           return state === 'done' && isBuilt ? [[id, doneAt!]] : []
         }),
       )
+      return { done, gone }
     },
   }
 }

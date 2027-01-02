@@ -1,8 +1,8 @@
 /**
  * What a look does first in a Project that is given to the Host: it carries out the words of the operator that wait in `research/inbox/`
- * (`inbox.ts` writes them), and puts what they approved on the work list. A word is one file. Before its change is written it is put down
- * in `state/.word.json`, and that goes last: what a stop leaves half done is brought to its end before another word is begun. A Host has
- * one look at a time, and nothing here waits between the reading of a file and its writing.
+ * (`inbox.ts` writes them), puts what they approved on the work list and takes back what they turned down since. A word is one file.
+ * Before its change is written it is put down in `state/.word.json`, and that goes last: what a stop leaves half done is brought to its
+ * end before another word is begun. A Host has one look at a time, and nothing here waits between the reading of a file and its writing.
  */
 import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -11,7 +11,7 @@ import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, whyOf 
 import { byTime, createInbox, MOST_TEXT, NoPress, pressFiles, pressOf, readPress, STATE, type Press } from './inbox.ts'
 import type { Mask } from './judge.ts'
 import { directionOf, isDay, isPlain, isText, isTime, moment, outlineOf } from './learning.ts'
-import { answering, approvedIn, setApproved, yamlOf } from './outcomes.ts'
+import { answering, approvedIn, setListed, yamlOf } from './outcomes.ts'
 import { eventLine, first, line, said } from './question.ts'
 import { append, edited, writeWhole } from './records.ts'
 import type { Host } from './rounds.ts'
@@ -251,41 +251,66 @@ export function carryWords(research: string, now: number, mask: Mask): string | 
 }
 
 /**
- * Puts each outcome that was approved on the work list of the Project, and takes it for done once its item is. The answer is what keeps
- * one from it. The item comes first: after a stop in between it is found there by its ID.
+ * Puts each outcome that was approved on the work list of the Project, takes it for done once its item is, and takes back the item of one
+ * that the operator turned down since. `why` is what keeps one from it, and `gone` are the approved ones whose item is not there any more.
+ * The item comes first: after a stop in between it is found there by its ID, or is not there.
  */
-export async function carryApproved(research: string, project: string, host: Pick<Host, 'list' | 'finished' | 'now'>, mask: Mask): Promise<string | undefined> {
+export async function carryApproved(
+  research: string,
+  project: string,
+  host: Pick<Host, 'list' | 'takeBack' | 'finished' | 'now'>,
+  mask: Mask,
+): Promise<{ why?: string; gone: ReadonlySet<string> }> {
+  const gone = new Set<string>()
   let found: ReturnType<typeof approvedIn>
   try {
     found = approvedIn(research)
   } catch (error) {
     // The choice of what is offered, at the end of the look, tells of a list that cannot be used.
-    if (error instanceof Refused) return undefined
+    if (error instanceof Refused) return { gone }
     throw error
   }
-  const { approved, left } = found
+  const { approved, left, turned } = found
   const why: string[] = left ? [`${left} approved ${left === 1 ? 'result has' : 'results have'} no words, or no ID of their own such as O1`] : []
-  for (const one of approved) {
-    if (isText(one.item)) continue
-    const { at } = isMap(one.answer) ? one.answer : {}
-    const when = isDay(at) || isTime(at) ? ` ${new Date(moment(at as string)).toISOString().slice(0, 16)} UTC` : ''
-    const item = `research-${one.id.toLowerCase()}`
-    const told = (text: unknown) => mask(line(said(text)))
-    const note = `Approved${when}, result ${one.id} of the Topic ${one.topic}. Why: ${told(one.why) || 'none'} Measure: ${told(one.measure) || 'none'}`
-    const { refused } = await host.list({ project, id: item, title: first(told(one.what), 200).trim(), note })
-    if (refused !== undefined) return [...why, refused].join('; ')
-    setApproved(research, one.id, { item })
+  const answer = () => ({ gone, ...(why.length ? { why: why.join('; ') } : {}) })
+  const told = (text: unknown) => mask(line(said(text)))
+  const whenOf = (at: unknown) => (isDay(at) || isTime(at) ? ` ${new Date(moment(at as string)).toISOString().slice(0, 16)} UTC` : '')
+  for (const one of turned) {
+    const { at, why: reason } = isMap(one.answer) ? one.answer : {}
+    const last = said(at) || said(one.state)
+    if (one.taken_back === last) continue
+    // Before the item goes: an approval that comes after a stop right then has to list it again.
+    if (one.taken_back === undefined) setListed(research, one, { taken_back: 'not yet' })
+    const note = `Not approved any more: the operator answered ${said(one.state)}${whenOf(at)}. Why: ${told(reason) || 'none'}`
+    const taken = await host.takeBack({ project, id: one.item as string, note })
+    if ('refused' in taken) why.push(`${one.id} is not approved any more, and may still be there: ${taken.refused}`)
+    else setListed(research, one, taken.stays ? { taken_back: last } : { taken_back: undefined, item: undefined })
   }
-  const listed = approvedIn(research).approved.flatMap(({ id, item }) => (isText(item) ? [{ id, item }] : []))
+  for (const one of approved) {
+    if (isText(one.item) && one.taken_back === undefined) continue
+    const item = isText(one.item) ? one.item : `research-${one.id.toLowerCase()}`
+    const note = `Approved${whenOf(isMap(one.answer) ? one.answer.at : undefined)}, result ${one.id} of the Topic ${one.topic}. Why: ${told(one.why) || 'none'} Measure: ${told(one.measure) || 'none'}`
+    const { refused } = await host.list({ project, id: item, title: first(told(one.what), 200).trim(), note })
+    if (refused !== undefined) {
+      why.push(refused)
+      return answer()
+    }
+    setListed(research, one, { item, taken_back: undefined })
+  }
+  const listed = approvedIn(research).approved.flatMap(({ id, state, item }) => (isText(item) ? [{ id, state, item }] : []))
   if (listed.length) {
     const ended = await host.finished({ project, items: listed.map(({ item }) => item) })
-    if ('refused' in ended) return [...why, ended.refused].join('; ')
-    for (const { id, item } of listed) {
-      if (!Object.hasOwn(ended.done, item)) continue
+    if ('refused' in ended) {
+      why.push(ended.refused)
+      return answer()
+    }
+    for (const one of listed) {
+      if (ended.gone.includes(one.item)) gone.add(one.id)
+      if (!Object.hasOwn(ended.done, one.item)) continue
       // Of one that was done by hand the list knows the day alone.
-      const at = ended.done[item]!
-      setApproved(research, id, { state: 'done', done_at: isTime(at) ? at : `${new Date(host.now()).toISOString().slice(0, 19)}Z` })
+      const at = ended.done[one.item]!
+      setListed(research, one, { state: 'done', done_at: isTime(at) ? at : `${new Date(host.now()).toISOString().slice(0, 19)}Z` })
     }
   }
-  return why.length ? why.join('; ') : undefined
+  return answer()
 }
