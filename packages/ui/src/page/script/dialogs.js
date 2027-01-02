@@ -51,22 +51,20 @@ const act = {
   // A row of Home, which opens beside the list; on a phone it is a link. And the rest of the results of a goal there.
   open: (id) => pick({ kind: 'row', key: id }),
   rest: unfold,
-  // An Account among the others: in the middle of Home, but where the Accounts themselves stand there.
-  quota: (r) => (wide() && homeList(homeRows()) ? pick({ kind: 'acc', key: r }) : act.acc(r)),
+  // An Account among the others, which opens beside the list.
+  quota: (r) => (wide() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r
   },
   insight: (k) => show(insightHtml(taught().find((x) => x.key === k))),
   point: (k) => show(pointHtml(k)),
-  // A press in the contents leads to its heading, also from a part behind the report.
+  // A press in the contents leads to its heading.
   head: (k) => {
     aim = { k, of: paper.key }
     want = 'head-' + k
-    if ($(want)) {
-      bring()
-      spot()
-    } else location.hash = paper.to
+    bring()
+    spot()
   },
   seek: (id) => {
     want = id

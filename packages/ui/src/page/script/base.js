@@ -15,7 +15,9 @@ let D,
   pressed,
   want,
   fresh,
-  away
+  away,
+  // The row of a list to bring into view.
+  shownRow
 
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),

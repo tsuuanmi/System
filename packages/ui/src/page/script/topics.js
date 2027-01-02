@@ -300,16 +300,16 @@ const BEHIND = [
 const isAsked = (t) =>
   unasked(t) || !!t.outline || !!unlined(t) || [t.schedules, t.answers, t.insights, t.named || []].some((x) => x.length)
 const partsOf = (t) => BEHIND.filter(([k]) => k !== 'outline' || t.outline || unlined(t))
-const behind = (t, now) =>
+const behind = (t) =>
   `<div class="beh" role="group" aria-label="Behind the report">${partsOf(t)
     .map(([k, name, count, open]) => {
       const c = count(t)
-      return `<a href="${e(topicTo(t, k))}"${k === now ? ' aria-current="true"' : ''}>${name}<span class="d">${open(t) ? (c ? c + '+' : '') : c}</span></a>`
+      return `<a href="${e(topicTo(t, k))}">${name}<span class="d">${open(t) ? (c ? c + '+' : '') : c}</span></a>`
     })
     .join('')}</div>`
 
 // What the page of a Topic shows as its text: its report, a part behind it, or without a report all the parts.
-const topicHtml = (t, part, broad) => {
+const topicHtml = (t, part) => {
   const h = 'h2',
     unread = unreadOf(t),
     came = resultsHtml(t),
@@ -321,7 +321,7 @@ const topicHtml = (t, part, broad) => {
     )
       .map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : ''))
       .join('')}</div>`
-  if (!part) return reportHtml(t, broad)
+  if (!part) return reportHtml(t)
   const [, name, , open, html, nothing] = part
   return `<div class="behind">${backTo({ to: topicTo(t), title: 'Report' }, 'way')}${html(t, h) || empty(name, open(t) ? 'Not known.' : nothing)}</div>`
 }
@@ -362,7 +362,7 @@ const isNew = (t) => t.insights.some((x) => dayOf(x.since) === dm(clock())),
   }
 
 // The row of a Topic with one fact: what is wrong with it, else what is new, to come, not read or missing, else the time of its report or its newest answer.
-const topicRow = (t) => {
+const topicRow = (t, now) => {
   const wrong = cap1(faultsOf(t).join(', '))
   return linkRow(
     'topic-' + t.key,
@@ -379,6 +379,7 @@ const topicRow = (t) => {
             (t.outline && partsSay(t.outline)) ||
             (t.at ? dayOr(t.at) : idle(t)),
         ],
+    now,
   )
 }
 
@@ -411,8 +412,8 @@ const untold = () =>
   (noAnswers() ? '<p class="d gap">The answers are not known.</p>' : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 
-// What stands beside a report, and on a phone below it, where there is any: what is asked now, each point that is not answered, what came of it and its sources.
-const besideHtml = (t) => {
+// What stands below a report, where there is any: what is asked now, each point that is not answered, what came of it and its sources.
+const belowHtml = (t) => {
     const now = asksNow([t]),
       came = resultsHtml(t),
       left = t.outline?.points.map((p, i) => (p.state === 'answered' ? '' : pointRow(t, p, i))).join(''),
@@ -429,38 +430,26 @@ const besideHtml = (t) => {
     }${t.outline || unlined(t) ? headedBy('h2', 'Still missing', t.outline ? left || none(none0) : none('Not known.') + unlined(t)) : ''}${
       came && headedBy('h2', 'What came of it', came)
     }${paper.sources.length ? sourcesHtml() : ''}`
-    return html && `<div id="beside" class="whole behind" tabindex="-1">${html}</div>`
+    return html && `<div id="below" class="whole behind" tabindex="-1">${html}</div>`
   },
-  // The row that leads there on a phone.
-  besideRow = (t) => {
+  // The row above the text that leads there.
+  belowRow = (t) => {
     const now = asksNow([t]).length,
       open = t.outline?.points.filter((p) => !['answered', 'unknown'].includes(p.state)).length,
       says = [
         now || (isAsked(t) && unheard()) ? (now ? `${now}${unheard() ? '+' : ''} asked now` : 'asked now not known') : '',
         open ? open + ' missing' : unlined(t) && 'missing not known',
       ].filter(Boolean)
-    return `<button class="it" data-seek="beside"><span class="t">${cap1(says.join(', ')) || 'Results and sources'}</span></button>`
+    return `<button class="it" data-seek="below"><span class="t">${cap1(says.join(', ')) || 'Results and sources'}</span></button>`
   }
 
-// A Topic `t` of the place `x`, a page of its own: the contents of its report where the window has the room, the text, and what stands beside it.
-const topicPage = (t, x) => {
+// A Topic that is opened, in one column: the ID of its lane, and below its title its Project, its report or what stands for that, and the rest.
+const topicParts = (t) => {
   const part = t.note.trim() && partsOf(t).find(([k]) => k === TOPIC.exec(location.hash)[3])
   paper = t.note.trim() ? paperOf(t) : undefined
-  const beside = paper ? besideHtml(t) : '',
-    broad = wide() && BROAD.matches && !!paper,
-    below = !wide() && !part && beside
-  return `${backTo(x)}<h1>${e(t.title)}</h1><div class="cols${broad ? ' broad' : wide() && beside ? ' beside' : ''}">${
-    broad
-      ? lane(
-          'lane-contents-' + t.key,
-          'Contents',
-          (paper.heads.length ? `<nav class="toc" aria-label="Contents">${contents()}</nav>` : '') +
-            (isAsked(t) ? behind(t, part?.[0]) : ''),
-        )
-      : ''
-  }${lane(
+  const under = paper && !part ? belowHtml(t) : ''
+  return [
     (part ? `lane-${part[0]}-` : 'lane-topic-') + t.key,
-    t.title,
-    `<p class="d">${whose(t.project, 'No project')}</p>${said()}${below ? besideRow(t) : ''}${topicHtml(t, part, broad)}${below || ''}${untold()}`,
-  )}${wide() && beside ? lane('lane-beside-' + t.key, 'Beside the report', beside) : ''}</div>`
+    `<p class="d">${whose(t.project, 'No project')}</p>${said()}${under && belowRow(t)}${topicHtml(t, part)}${under}${untold()}`,
+  ]
 }

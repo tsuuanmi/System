@@ -105,7 +105,7 @@ const paperOf = (t) => {
   cites = new Map()
   noted = true
   const all = footnotes(anon(t.note).split(/\r?\n/)),
-    note = { key: t.key, to: topicTo(t), base: 1, levels: [], heads: [], grids: 0 },
+    note = { key: t.key, base: 1, levels: [], heads: [], grids: 0 },
     [from, to] = boxOf(all),
     before = blocks(all.slice(0, from), note),
     box = boxHtml(all.slice(from, to), note),
@@ -157,13 +157,12 @@ const whenHtml = (t) =>
     ].map((x) => x && `<span class="keep">${x}</span>`),
   )}</p>`
 
-// `broad` where the contents and what stands behind the report have a column of their own.
-const reportHtml = (t, broad) =>
+const reportHtml = (t) =>
   `<article class="whole report">${whenHtml(t)}${t.schedules
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
-    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.said}${broad || !isAsked(t) ? '' : behind(t)}</article>`
+    )}${paper.before}${paper.box}${!paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.said}${isAsked(t) ? behind(t) : ''}</article>`
 
 // The heading that is being read is marked in the contents: the last one that reached the top of what scrolls, or the one that was
 // pressed until the place changes, since a heading near the end may not reach the top.

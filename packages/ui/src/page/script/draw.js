@@ -43,6 +43,7 @@ const draw = () => {
     head = document.activeElement?.closest?.('#pj'),
     { tagName, selectionStart, selectionEnd } = document.activeElement || {}
   let r = view0()
+  shownRow = undefined
   if (!D?.at) {
     $('nav').innerHTML = $('pj').innerHTML = ''
     $('view').innerHTML = state0()
@@ -53,6 +54,7 @@ const draw = () => {
     return
   }
   if (!own(V, r)) r = 'home'
+  if (r !== 'goals') S.row = ''
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // What is a page of its own on a phone names its Project itself.
@@ -85,6 +87,7 @@ const draw = () => {
   const task = r === 'goals' && openIn(places()).task
   if (!task && (r === 'goals' || !wide())) P = undefined
   if (task && P && !P.begun) readWorks(P)
+  if (shownRow) $(shownRow)?.scrollIntoView?.({ block: 'nearest' })
   if (want) bring()
   spot()
 }

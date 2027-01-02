@@ -32,9 +32,6 @@
   .cols {
     margin-top: var(--s4);
   }
-  .lane + .lane {
-    margin-top: var(--s8);
-  }
 
   #sync {
     top: calc(6px + env(safe-area-inset-top));
@@ -67,11 +64,6 @@
   #tabs a[aria-current] {
     color: var(--ink);
     font-weight: var(--strong);
-  }
-
-  /* Claude and Codex stand one below the other, the websites side by side. */
-  .pv.two {
-    flex-basis: 100%;
   }
 
   html:has(dialog[open]),

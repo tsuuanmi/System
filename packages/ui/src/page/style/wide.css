@@ -47,13 +47,6 @@
     .cols.two {
       grid-template-columns: min(400px, 37%) minmax(0, 1fr);
     }
-    /* A report: its contents where the window has the room, its text, and what stands beside it. */
-    .cols.beside {
-      grid-template-columns: minmax(0, 1fr) 280px;
-    }
-    .cols.broad {
-      grid-template-columns: 220px minmax(0, 1fr) 320px;
-    }
     .lane {
       overflow: auto;
       padding: var(--s7) var(--s7) var(--s9);
@@ -80,17 +73,9 @@
     .pane > :is(h2:first-child, .who + h2) {
       margin: 0 0 var(--s5);
     }
-    /* Home: what waits, beside it what was chosen, and the quota below both. */
+    /* Home: what waits and the Accounts, and beside them what was chosen. */
     .cols.home {
       grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
-      grid-template-rows: minmax(0, 1fr) auto;
-    }
-    /* Nothing waits: the quota stands alone, without the empty columns, and has the height of the page below the heading. */
-    .cols.home.idle {
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .idle > .lane:not(#lane-system) {
-      display: none;
     }
     .home .pane {
       padding: var(--s7) var(--s10) var(--s9);
@@ -100,16 +85,6 @@
     }
     .home .pane > :is(h2:first-child, .who + h2) + .d {
       margin-bottom: var(--s8);
-    }
-    #lane-system {
-      grid-column: 1 / -1;
-      max-height: 45vh;
-      padding: var(--s6) var(--s7) var(--s7);
-      border-top: 1px solid var(--line);
-    }
-    .idle > #lane-system {
-      max-height: none;
-      border-top: 0;
     }
 
     /* A row: its words, at most two lines of them, and at the right what belongs to them. */

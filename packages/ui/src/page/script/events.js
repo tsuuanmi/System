@@ -103,7 +103,7 @@ const rowOf = ({ t, task, x }, now) => {
 }
 
 // Whether the focus is on a row of the list that stands beside what was chosen.
-const onList = () => /^(direction-|other-|unknown-|off-|well-|schedule$)/.test(document.activeElement?.id)
+const onList = () => /^(direction-|other-|unknown-|task-|topic-|off-|well-|schedule$)/.test(document.activeElement?.id)
 
 addEventListener('hashchange', () => {
   renewed()
@@ -136,9 +136,9 @@ addEventListener('hashchange', () => {
     else if (last === LIMITS && product && !onList()) want = 'product-' + product.key
   } else if (same && at(last) === 'goals') {
     const L = places()
-    want = rowOf(openIn(L, from), openIn(L)) ?? want
+    if (!wide() || !onList()) want = rowOf(openIn(L, from), openIn(L)) ?? want
   }
-  if (same && wide() && !openIn(places()).t && !openIn(places(), from).t) {
+  if (same && wide()) {
     if (!onList()) want ??= 'mid'
     return draw()
   }

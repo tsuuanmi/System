@@ -54,9 +54,10 @@ picks. A fault repaired within a layout needs no choice.
   stands behind it. A heading stands above its text, which is as wide as its column.
 - **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each,
   with its time and cost. The model and the tokens stand behind its press; what failed is open, and an ID stands nowhere.
-- **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach
-  the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. What a finger
-  presses is at least 44 px high.
+- **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and at most two
+  columns, the list and beside it the opened thing, that reach the bottom edge and each scroll by themselves. Within the opened thing
+  nothing stands side by side but the cells of a table and the parts of one row: what belongs to it stands below it. A pane is no
+  card: it has no border and no ground. What a finger presses is at least 44 px high.
 - **A line, a border or a number** says something of the content, or is left out: room parts two rows as well as a line
   does, with more of it between groups than between rows. A soft ground shows the row under the
   pointer and the chosen one. Movement only shows what a press did.

@@ -60,11 +60,11 @@ h4.hh {
   align-items: baseline;
 }
 
-/* What has parts under headings of their own: a goal, a task, and what stands behind a report or beside it. */
-:is(.behind, .pair) > section > .hh {
+/* What has parts under headings of their own: a goal, a task, and what stands behind a report or below it. */
+.behind > section > .hh {
   margin: var(--s8) 0 var(--s4);
 }
-:is(.behind, .pair) > section > .hh,
+.behind > section > .hh,
 .behind > details > summary > :is(h2, h3) {
   font-size: var(--body);
   font-weight: var(--strong);
@@ -115,13 +115,9 @@ h4.hh {
   line-height: 1.35;
   color: var(--dim);
 }
-.toc .deep {
-  padding-left: var(--s8);
-}
 .toc button:hover,
 .toc [aria-current='true'],
-.beh a:hover,
-.beh a[aria-current='true'] {
+.beh a:hover {
   background: var(--on);
   color: var(--ink);
 }

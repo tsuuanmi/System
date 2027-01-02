@@ -1,91 +1,65 @@
-/* The Accounts by their Provider, each under its name. One of a website is a name alone, so its column is narrow. */
+/* The Accounts, below what waits. */
 .qh {
   display: flex;
   align-items: baseline;
   gap: var(--s6);
   margin-bottom: var(--s4);
 }
+#quota:not(:first-child) {
+  margin-top: var(--s9);
+}
 .qh h2 {
   flex: 1;
   margin: 0;
 }
-.qs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s6) var(--s9);
-}
-.pv {
-  flex: 1 1 110px;
-}
-.pv.two {
-  flex: 3 1 330px;
-}
-.pv > section + section {
-  margin-top: var(--s6);
-}
-.pv h3 {
-  margin: 0 0 var(--s2);
-  font-size: var(--body);
-  font-weight: var(--strong);
-  color: var(--ink);
-}
 
-/* An Account: its name with why it does no work now at its right, or below it where its windows stand beside both. */
+/* An Account: its name, and a thin meter, the percent and when it begins again, or in their place why it does no work now. */
 .q {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(8.3em, 2fr) minmax(36px, 3fr) 3em 5.6em;
+  align-items: center;
+  gap: var(--s4);
 }
 .nm {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--s4);
   align-items: baseline;
-  justify-content: space-between;
   overflow-wrap: anywhere;
+}
+.q > :not(.nm, .meter) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+/* The reason takes what it needs, and the name the rest. */
+.q:has(> .nm + .st) {
+  grid-template-columns: minmax(7.5em, 1fr) auto;
+}
+.nm + .st {
+  grid-column: 2 / -1;
+  white-space: normal;
 }
 .q .bad {
   font-weight: var(--plain);
 }
-.q.two {
-  display: grid;
-  grid-template-columns: 7.5em minmax(0, 1fr);
-  align-items: start;
-  gap: var(--s5);
-  padding-block: var(--s3);
-}
-.two > .nm {
-  flex-direction: column;
-}
-/* The line of those of a website that work. */
-.pv summary {
-  display: flex;
-  align-items: center;
-  min-height: 26px;
-  padding-block: var(--s2);
-}
-
-/* A window: its name, a thin meter, the percent and when it begins again. */
-.w {
-  display: grid;
-  grid-template-columns: 4em minmax(0, 1fr) 3em 5.6em;
-  align-items: center;
-  gap: var(--s4);
-  font-size: var(--small);
-  line-height: 1.6;
-}
-.w .meter {
+.q .meter {
   grid-area: auto;
   height: 4px;
   border: 0;
   background: var(--line);
 }
-.w .meter i {
+.q .meter i {
   background: var(--mid);
 }
-.w .st {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
+
+/* The row of those of websites that work. */
+:where(#quota) summary {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding-block: var(--s2);
+  color: var(--ink);
 }
-.w > :last-child {
-  text-align: end;
-  white-space: nowrap;
+:where(#quota) summary .t {
+  flex: 1;
 }

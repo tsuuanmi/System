@@ -67,13 +67,14 @@ const factOf = (t) => {
 
 // How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
 const mark = (s) => (s?.[1] ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
-const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${e(taskTo(t))}" id="${e(taskId(t))}">${rowDot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${mark(factOf(t))}</a>`
+const taskRow = (t, now) =>
+  `<a class="card"${tip(t.title)} href="${e(taskTo(t))}" id="${e(taskId(t))}"${now ? ' aria-current="true"' : ''}>${rowDot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${mark(factOf(t))}</a>`
 
 // The tasks of a place: those that run, then those that wait, first for the operator and then in the order of their states, then those done, the newest first. Of
-// each it shows 8, and the rest on a press.
+// each it shows 8, and the rest on a press. Below the open goal of the wide layout those done are behind one row. `open` is the task that is open,
+// whose row is seen when it opens.
 const MOST = 8
-const taskRows = (x) => {
+const taskRows = (x, open) => {
   const rank = (t) => (waitsFor(t) ? -1 : COL.findIndex(([k]) => k === t.column)),
     part = (t) => (stepOf(t) ? 'run' : t.column === 'done' ? 'done' : 'wait')
   return ['run', 'wait', 'done']
@@ -81,11 +82,15 @@ const taskRows = (x) => {
       const L = x.tasks.filter((t) => part(t) === k),
         id = `${k} ${x.row}`
       L.sort(k === 'done' ? (a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') : k === 'wait' ? (a, b) => rank(a) - rank(b) : () => 0)
-      return L.length
-        ? `<section id="col-${e(id)}">${L.slice(0, S.more[id] ? L.length : MOST)
-            .map(taskRow)
-            .join('')}${moreOf(id, S.more[id] ? 0 : L.length - MOST)}</section>`
-        : ''
+      if (!L.length) return ''
+      const at = open && S.row !== taskId(open) ? L.indexOf(open) : -1,
+        folds = wide() && k === 'done'
+      if (at >= MOST) S.more[id] = true
+      if (at >= 0 && folds) S.open[id] = true
+      const rows = `<section id="col-${e(id)}">${L.slice(0, S.more[id] ? L.length : MOST)
+        .map((t) => taskRow(t, t === open))
+        .join('')}${moreOf(id, S.more[id] ? 0 : L.length - MOST)}</section>`
+      return folds ? fold(id, `${L.length} done`, rows) : rows
     })
     .join('')
 }

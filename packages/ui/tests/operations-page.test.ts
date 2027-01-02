@@ -227,7 +227,7 @@ test('a product shows its broken limits first, then those not known, then those 
   assert.match(text(pane(html)), /Where tasks stopped First review 10 Spent for each \$1 of writing Features \$10\.25 Documents \$0$/)
 })
 
-test('the lists of a product stand as they are written beside its limits, after its stops and what is spent, and an empty one leaves no heading', async () => {
+test('the lists of a product stand as they are written below its limits, after its stops and what is spent, and an empty one leaves no heading', async () => {
   const lists = [
     { title: 'Cost by step', rows: ['Writing $9', 'Checking $38'].map((row) => ({ title: row.split(' ')[0], value: row.split(' ')[1] })) },
     { title: 'Nothing yet', rows: [] },
@@ -236,7 +236,7 @@ test('the lists of a product stand as they are written beside its limits, after 
   const own = 'Cost by step Writing $9 Checking $38 Calls Example site 726, 14% failed'
   const beside = async (more: object) => {
     const { html } = await open(files(product(more)), { hash: PRODUCT })
-    const [, held] = /<div class="halves"><section class="limits">[\s\S]*?<\/section><section class="stops">([\s\S]*?)<\/section><\/div>/.exec(html()) ?? []
+    const [, held] = /<\/p><section class="limits">[\s\S]*?<\/section><section class="stops">([\s\S]*?)<\/section><\/section>/.exec(html()) ?? []
     return held === undefined ? html().includes('class="stops"') : text(held)
   }
   assert.equal(await beside({ lists }), own)
@@ -430,6 +430,25 @@ test('each thing that is off is one row under "Look at", which opens it, and the
   assert.deepEqual([listed(two, 'Look at').length, marked(two)], [2, errors])
   const well = await open(files(product()))
   assert.deepEqual([sentence(well.html()), well.html().includes('Look at'), marked(well.html())], ['All is well.', false, 'well-running'])
+})
+
+test('a problem of the Host that is open stays open when a number or a name in its text changes with a read', async () => {
+  const problems =
+    (...L: string[]) =>
+    (view: any) =>
+      void (view.host.problems = L)
+  for (const [before, after] of [
+    ['1 Attempt is not confirmed stopped', '12 Attempts are not confirmed stopped'],
+    ['not mounted: merge', 'not mounted: merge, ui and 3 more'],
+  ] as const)
+    for (const width of [402, 1280]) {
+      const at = await open(files(product({ measures: [measure('errors', { value: 2 })] })), { width, change: problems('the sandbox of codex is off', before) })
+      const cap = (t: string) => t[0]!.toUpperCase() + t.slice(1)
+      const to = listed(at.html(), 'Look at').find(([, says]) => says === `${cap(before)} Host`)![0]!
+      assert.ok(text(at.go(to)).endsWith(`Host ${cap(before)}`))
+      const html = await at.again(problems('the sandbox of codex is off', after))
+      assert.ok(text(html).endsWith(`Host ${cap(after)}`), text(html))
+    }
 })
 
 test('Limits has each product with all that it has at its own address, Running now each running Work, Accounts leads to their quota on Home, and Schedules to the calendar', async () => {

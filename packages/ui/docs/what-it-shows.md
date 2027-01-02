@@ -29,13 +29,19 @@ What runs is on [Goals](#goals). Home has one row for each thing that waits for 
 
 ### Accounts
 
-- `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
-- **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
+The Accounts stand below what waits, in the same column, each in one line: its name, a meter of its week, the percent and when the week begins again. An Account that tells no week has its fullest window, with the name of that. A press opens the rest: each window, also that of five hours, its ceiling and its free resets.
+
+- **An Account that does no work now** says why in place of the meter, such as "Signed out", "At its ceiling" or "Paused", with the time at which it comes back where that is known. So does one whose quota is not known.
+- **Paused** means that only a time stops the Account: it works again then by itself.
+- `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; the opened Account says when it was read. A window that has begun again since that reading says "has reset" and has no percent.
+- **Websites** is one row with the number of the Accounts of websites that work and tell no quota. It opens to their names.
 
 ## Goals
 
-A goal is a [direction of research](../../research/docs/directions.md). The list has them by their state, **Open** for the approved ones, and a goal shows its Topics under **Research** beside its items under **Tasks**. A Topic opens as its report and an item as its task, each with a way back to the goal. A task that is opened again from its goal is read again.
+A goal is a [direction of research](../../research/docs/directions.md). The list has them by their state, **Open** for the approved ones, and a goal has its items under **Tasks** and then its Topics under **Research**. A Topic opens as its report and an item as its task. A task that is opened again from its goal is read again.
 
+- **On a computer** one goal is open in the list, with its tasks and its Topics directly below its row; without a choice it is the first. Those done are behind one row with their number. Beside the list stands what is the goal's own, or the task or Topic that was pressed, whose row is then marked. An address of a task or a Topic opens its goal too. A way back to the goals stands there only above a task that is not known to be in any list.
+- **In one column** the goal, the task and the Topic are each a page, with a way back to what they were opened from. The page of a goal has its tasks and its Topics between what waits for you and its feedback.
 - **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one.
 - **Where a task stands:** at the goal that its item names, also one of another Project. `todo.list` gives that name, `status` does not.
 - **Without a goal** has one row for each Project, and one for what has none, with the tasks and Topics that name no goal, or one that is not there. With a Project chosen, what is for a goal of a Project that is not shown stands there too, under its own Project. So does a running Work that no item holds.
@@ -47,7 +53,7 @@ A goal is a [direction of research](../../research/docs/directions.md). The list
 
 ### A report
 
-Beside the text, or below it in one column, stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. In one column a row above the text, such as "2 asked now, 3 missing", leads there.
+Below the text stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. The contents are folded above the text, and a row above them, such as "2 asked now, 3 missing", leads down there.
 
 Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one. Neither is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
 
@@ -88,6 +94,6 @@ The page says in one sentence how many things are off. Below it stand two lists,
 
 ### A product
 
-A product has its limits, those that are missed first, and beside them, or below where there is no room, its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
+A product has its limits, those that are missed first, and below them its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
 
 A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and **Limits** says why.

@@ -119,7 +119,7 @@ const productHtml = (p, h) => {
           )
           .join(''),
     )
-  return `<p class="${colour}">${when}</p>${limits && stops ? `<div class="halves">${limits}${stops}</div>` : limits + stops}`
+  return `<p class="${colour}">${when}</p>${limits}${stops}`
 }
 
 // What is off. Each thing has its row (`id`, `to`, `project`, `title`, `fact`) and what that opens: its heading (`name`), and `html` with headings of a level.
@@ -146,10 +146,12 @@ const limitOff = (p, m) => ({
     name: p.title,
     html: (h) => `<section class="product">${productHtml(p, h)}</section>`,
   }),
+  // A problem of the Host is known by its words without what it counts or names, which a read can change.
+  hostKey = (text) => text.split(': ')[0].replace(/^\d+ (\w+?)s? (?:is|are) /, '$1 '),
   hostOff = (text) => ({
-    id: `off-host-${text}`,
+    id: `off-host-${hostKey(text)}`,
     // An address takes no half of a pair, which a cut text can end with.
-    to: '#operations?host=' + encodeURIComponent(text.replace(/[\ud800-\udfff]/g, '')),
+    to: '#operations?host=' + encodeURIComponent(hostKey(text).replace(/[\ud800-\udfff]/g, '')),
     title: text,
     fact: 'Host',
     name: 'Host',
@@ -228,7 +230,9 @@ const LIMITS = '#operations?limits',
       : cap1([count(tasks, D.runningLeft, 'task'), count(asks, unheard(), 'question')].filter(Boolean).join(', ')) || 'Nothing'
   },
   runsHtml = (h) => {
-    const tasks = tasksNow().map(taskRow).join(''),
+    const tasks = tasksNow()
+        .map((t) => taskRow(t))
+        .join(''),
       asks = byTopic(asksNow(shownTopics()), h, 'now', (q) => askLine(again(q.at), q)),
       more = left() + (unheard() ? none('Which questions are asked now is not known whole.') : '')
     return `<div class="behind">${(tasks && headedBy(h, 'Tasks', tasks)) + (asks && headedBy(h, 'Questions', asks)) + more || none('Nothing runs now.')}</div>`

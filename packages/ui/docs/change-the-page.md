@@ -28,7 +28,7 @@ The markup states the two colours of the browser's own bar, which no name reache
 
 ## The frame
 
-- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
+- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. The one column has a page for each thing that opens; the rest has [two columns at most](../../../.agents/skills/frontend-design/SKILL.md#3-build-from-the-parts), and a thing is the same in both.
 - **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. A column is positioned, so what is positioned in it scrolls with it and does not make the window longer.
 
 `page.test.ts` limits the words of Home, and reads the frame, the standard and the contrast in the style. No test uses a browser.
