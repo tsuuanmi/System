@@ -16,7 +16,10 @@ const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
   isUnused = (r) => r.state === 'unused' || !!r.unused || (r.state === 'done' && !!r.unusedFrom && clock() > new Date(r.unusedFrom)),
   // What became of it, in a word.
   stateSays = (r) => (r.state === 'unknown' ? 'State not known' : isUnused(r) ? USE.unused : cap1(r.state)),
-  waitsNow = (r) => r.state === 'proposed' && WAITS.includes(r.kind),
+  // Whether a result waits for the operator: it is proposed, or was built and asks whether it was used. Home, a goal and its Topic ask
+  // here alone.
+  asksNowUse = (r) => WAITS.includes(r.kind) && r.state === 'done' && !isUnused(r),
+  waitsNow = (r) => asksNowUse(r) || (WAITS.includes(r.kind) && r.state === 'proposed'),
   // The number of the results of these Topics that wait, as a row says it.
   waitingOf = (L) => L.flatMap((t) => t.results).filter(waitsNow).length,
   waitSays = (c) => (c ? c + ' for you' : '')

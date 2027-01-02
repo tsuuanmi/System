@@ -107,23 +107,24 @@ const resultHtml = (r, t) =>
       : ''
   }${resultSays(r)}${resultButtons(r)}</div>`
 
-// The results of these Topics that can be answered, and those answered since the page was opened.
+// The results of these Topics that wait, then their proposed insights, which wait for nobody, and those answered since the page was opened.
 const LEVELS = ['high', 'moderate', 'low', 'very low'],
   // The best evidence first, an insight last.
   rankOf = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
-  takesAnswer = (r) => r.state === 'proposed' && !!own(ANSWERS, r.kind),
+  standsForYou = (r) => waitsNow(r) || (r.kind === 'insight' && r.state === 'proposed'),
   forYou = (L) => {
-    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => takesAnswer(r) || isKept(r))
+    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => standsForYou(r) || isKept(r))
     return inPlace(all.sort((a, b) => rankOf(a) - rankOf(b)))
       .map((r) => resultHtml(r, r.t))
       .join('')
   }
 
-// What came of the report of a Topic, first what is still proposed; then why some of it, or of what was answered, is not known. Nothing where
-// there is none.
+// What came of the report of a Topic, first what waits or is still proposed, also an insight; then why some of it, or of what was
+// answered, is not known. Nothing where there is none.
 const resultsHtml = (t) => {
   if (!t.id) return ''
-  const L = inPlace([...t.results.filter((r) => r.state === 'proposed'), ...t.results.filter((r) => r.state !== 'proposed')])
+  const first = (r) => waitsNow(r) || r.state === 'proposed',
+    L = inPlace([...t.results.filter(first), ...t.results.filter((r) => !first(r))])
       .map((r) => resultHtml(r))
       .join(''),
     left = unstudied(t.project, 'research/outcomes.yml'),

@@ -21,7 +21,7 @@ What runs is on [Goals](#goals). Home has one row for each thing that waits for 
 - **You [answer](answer-research.md) a result or a direction there.** Its row then says what became of it, such as "Used", and the next thing opens. The row goes with the next reading: after five minutes, or when you press the round arrow or come back to the page.
 - **A result that was built** says on which day it counts as not used, and leaves Home at that moment. Where its file has no time at which it was done, it says that this is not known.
 - A question opens with its age, its recommendation, its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
-- An insight waits for nobody: it stands at its goal alone.
+- An insight waits for nobody: it has no row here, and stands at its goal.
 - "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
 - **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on research were not read stands by itself above the list ([what that means](answer-research.md)).
 - An address that begins with `https://` is a link, but not one that was cut.
@@ -40,6 +40,7 @@ A goal is a [direction of research](../../research/docs/directions.md). The list
 - **Without a goal** has one row for each Project, and one for what has none, with the tasks and Topics that name no goal, or one that is not there. With a Project chosen, what is for a goal of a Project that is not shown stands there too, under its own Project. So does a running Work that no item holds.
 - **Goal not known** has those of which that was not read: the items that only `status` gave, and what names a goal or has an outline in a file that was not read.
 - Without `schedules` the page does not read the goals. It says so, and the tasks stand under **Projects**.
+- **For you** of a goal, or of what has none, has the questions and the results that wait for you, the results as on Home: proposed, or built and without a word on its use. The proposed insights stand below them, and you [answer](answer-research.md) them there or at their Topic. An insight waits for nobody, so it is not counted.
 - **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", else when its first answers come or that they are asked now, else "Questions not read", else how many parts of its outline are missing or "Complete". Without an outline it has the day of its report or of its newest answer, else "Paused" or "No schedule".
 - Of the tasks those that run stand first, then those that wait, those for you before the others, then those that are done. A task waits for you while a question is asked on it, or for the merge of an open pull request of it. A question that is asked now stands at its Topic, not among the tasks.
 

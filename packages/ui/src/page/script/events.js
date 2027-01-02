@@ -98,7 +98,7 @@ const rowOf = ({ t, task, x }, now) => {
   if (now.t || now.task) return
   if (!now.x) return x?.row
   if (now.x !== x) return
-  if (t) return t.results.some((r) => takesAnswer(r) && 'from-' + resultKey(r) === came) ? came : 'topic-' + t.key
+  if (t) return t.results.some((r) => standsForYou(r) && 'from-' + resultKey(r) === came) ? came : 'topic-' + t.key
   if (task) return taskId({ project: task[0], id: task[1] })
 }
 

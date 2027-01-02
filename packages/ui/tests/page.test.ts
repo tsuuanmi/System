@@ -1817,7 +1817,7 @@ test('"New direction" at the top of the list asks for the Project and the questi
   for (const one of [at, await page(shown, { hash: '#goals', feedback })])
     assert.deepEqual(
       listOf(one('#goals')).filter((line) => /orders/.test(line)),
-      ['[shop] Why do <i>orders get lost? Starting', '[shop] Fewer lost orders 2 for you'],
+      ['[shop] Why do <i>orders get lost? Starting', '[shop] Fewer lost orders 4 for you'],
     )
   assert.equal(fieldOf(at.press({ begin: '1' })), '', 'the field is empty for the next')
   refuse()
@@ -2364,6 +2364,73 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   // Where none waits the part is not there.
   put('shop/research/outcomes.yml', [])
   assert.doesNotMatch(text((await page(shown, { hash: ORDERS_AT, feedback })).byId('view').innerHTML), /For you/)
+})
+
+test('the number of a goal, its "For you" and the rows of Home name the same results that wait, the proposed and the built without a word; a proposed insight stands after them in "For you" alone, with Use and Drop, and each is the way back from its Topic', async (t) => {
+  const { shown, sent, feedback, put } = answering(t)
+  const proposed = (id: string, kind = 'development') => ({ id, topic: 'retries', kind, what: `Built ${id}`, state: 'proposed', at: '2026-01-10' })
+  put('shop/research/outcomes.yml', [
+    // The first two wait no more: one has its word, and the seven days of the other are over. Nor is an insight with its word shown.
+    built('X1', 'retries', '2026-01-10T08:00:00Z', { state: 'used', at: '2026-01-05' }),
+    built('X2', 'retries', '2026-01-08T08:59:59Z', { at: '2026-01-05' }),
+    built('B1', 'retries', '2026-01-09T08:00:00Z'),
+    built('B2', 'retries', undefined, { kind: 'operations' }),
+    proposed('P1'),
+    proposed('P2', 'operations'),
+    { ...proposed('X3', 'insight'), state: 'used', at: '2026-01-05' },
+    // Newer than the others and with better evidence, and still after them.
+    { ...proposed('I1', 'insight'), at: '2026-01-12', level: 'high' },
+  ])
+  const at = await page(shown, { hash: ORDERS_AT, feedback })
+  at.turn(false)
+  const number = () => /Fewer lost orders (\d+) for you/.exec(text(at(ORDERS_AT).split('id="direction-shop/orders"')[1]!.split('</a>')[0]!))?.[1]
+  const forYou = () => (at(ORDERS_AT), cameIds(at))
+  const insight = () => at(ORDERS_AT).split('id="result-shop/retries/I1"')[1]!.split('<div class="pair"')[0]!
+  const ofHome = () => {
+    at('#home')
+    if (at.byId('view').innerHTML.includes('id="rest-direction-shop/orders"')) pressRow(at, 'rest-direction-shop/orders')
+    return homeRows(at)
+      .flatMap((row) => /^\[shop\] Built (\w+) (?:Used\?|Result)$/.exec(row)?.[1] ?? [])
+      .sort()
+  }
+  const all = ['B1', 'B2', 'P1', 'P2']
+  const shownFirst = forYou()
+  assert.deepEqual([number(), shownFirst.slice(0, -1).sort(), shownFirst.at(-1), ofHome()], ['4', all, 'I1', all])
+  at(ORDERS_AT)
+  assert.deepEqual(answerButtons(insight()), ['Use', 'Drop'])
+  // The one function orders the Topic too: what waits or is proposed stands before the rest.
+  at.go(topicAt('shop', 'retries'))
+  assert.deepEqual(cameIds(at), ['I1', 'P1', 'P2', 'B1', 'B2', 'X1', 'X2', 'X3'])
+  // On a phone the way back from the Topic is to the result that led to it, the built one and the insight.
+  at.turn(true)
+  for (const from of ['from-shop/retries/B1', 'from-shop/retries/I1']) {
+    at(ORDERS_AT)
+    pressRow(at, from)
+    assert.equal(at.location.hash, topicAt('shop', 'retries'))
+    const did: string[] = []
+    for (const id of [from, 'topic-shop/retries']) Object.assign(at.byId(id), { focus: () => did.push(id) })
+    at.go(ORDERS_AT)
+    assert.deepEqual(did, [from])
+  }
+  at.turn(false)
+  at(ORDERS_AT)
+  // A press on the insight is sent, and it stays where it is as an answered one does. It was counted nowhere.
+  const order = forYou()
+  await sends(at, 'used shop/retries/I1')
+  assert.deepEqual(
+    sent.map(({ outcome, said }) => [outcome, said]),
+    [['I1', 'used']],
+  )
+  // Read as the page stands: to leave it would drop what was answered.
+  const now = at.byId('view').innerHTML
+  assert.deepEqual(cameIds(at), order)
+  assert.match(text(now.split('id="result-shop/retries/I1"')[1]!.split('<div class="pair"')[0]!), /Used Change$/)
+  assert.deepEqual([number(), ofHome()], ['4', all])
+  at(ORDERS_AT)
+  await sends(at, 'used shop/retries/B1')
+  at('#home')
+  at(ORDERS_AT)
+  assert.deepEqual([number(), ofHome()], ['3', ['B2', 'P1', 'P2']])
 })
 
 test('an answered result stays where it is, in "For you" and in "Results", with its state and Change, also after a new view, and is sorted anew once the page was left', async (t) => {
@@ -5475,6 +5542,8 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   assert.equal(declared('.cols.two', wideLayout), 'grid-template-columns:min(400px,37%) minmax(0,1fr)')
   assert.match(declared('.pair'), /^display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,260px\),1fr\)\)/)
   assert.equal(declared('.cols.beside', wideLayout), 'grid-template-columns:minmax(0,1fr) 280px')
+  // A row lays its words side by side, but not those of a question, whose recommendation stands below its name in each layout.
+  assert.match(declared('#view .it>span:first-of-type:not(.t,.two)', wideLayout), /^display:flex;/)
   assert.equal(declared('.cols.broad', wideLayout), 'grid-template-columns:220px minmax(0,1fr) 320px')
   // With nothing that waits they stand alone, as high as the page below its heading, and the column scrolls in that.
   assert.match(declared('.cols.home', wideLayout), /grid-template-rows:minmax\(0,1fr\) auto$/)

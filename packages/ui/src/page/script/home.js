@@ -59,8 +59,7 @@ const gone = (r) => {
 const WORDS = { sign: 'Sign in', ask: 'Question', built: 'Used?', result: 'Result', direction: 'Direction' },
   // The ID of a result, also of one that no press can name.
   resultId = (r) => `wait-result-${r.id ? resultKey(r) : `${r.project}/${r.topic}/#${r.what.replace(/[\ud800-\udfff]/g, '')}`}`,
-  rowOfPress = (body, thing) => `wait-${body.kind === 'answer' ? 'result' : 'direction'}-${thing}`,
-  asksNowUse = (r) => WAITS.includes(r.kind) && r.state === 'done' && !isUnused(r)
+  rowOfPress = (body, thing) => `wait-${body.kind === 'answer' ? 'result' : 'direction'}-${thing}`
 
 // The results of the goals that wait, or were answered here since the last read: those that were built, the first to count as not used
 // first and one of which that is not known last, then the proposed ones by their goal, the best evidence first. An answered one stands
@@ -71,7 +70,7 @@ const resultRows = (goals) => {
       x.topics.flatMap((t) =>
         t.results.flatMap((r) => {
           const first = resultId(r),
-            waits = waitsNow(r) || asksNowUse(r),
+            waits = waitsNow(r),
             as = (!waits && S.answered.get(first)?.r) || r
           if (!waits && as === r) return []
           // Two that no press can name can say the same.
