@@ -360,6 +360,7 @@ const openSchema = z.array(
     title: z.string(),
     url: z.string(),
     isDraft: z.boolean(),
+    headRefOid: z.string(),
     statusCheckRollup: z.array(checkSchema).nullable(),
   }),
 )
@@ -369,6 +370,8 @@ export interface OpenPullRequest {
   title: string
   url: string
   draft: boolean
+  /** The commit that is its head. */
+  head: string
   checks: 'passed' | 'failing' | 'pending' | 'none'
 }
 
@@ -401,13 +404,18 @@ function checksOf(rollup: z.infer<typeof checkSchema>[]): OpenPullRequest['check
 /** The newest 101 open pull requests of a repository, by one `gh` call that has 10 seconds: with 101, `more` may be open than were read. */
 export async function openPullRequests(repository: string): Promise<{ read: OpenPullRequest[]; more: boolean }> {
   const answer = await ghRun(
-    ['pr', 'list', '--repo', repository, '--state', 'open', '--limit', String(READ), '--json', 'number,title,url,isDraft,statusCheckRollup'],
+    ['pr', 'list', '--repo', repository, '--state', 'open', '--limit', String(READ), '--json', 'number,title,url,isDraft,headRefOid,statusCheckRollup'],
     undefined,
     10_000,
   )
-  const read = openSchema
-    .parse(JSON.parse(answer))
-    .map(({ number, title, url, isDraft, statusCheckRollup }) => ({ number, title, url, draft: isDraft, checks: checksOf(statusCheckRollup ?? []) }))
+  const read = openSchema.parse(JSON.parse(answer)).map(({ number, title, url, isDraft, headRefOid, statusCheckRollup }) => ({
+    number,
+    title,
+    url,
+    draft: isDraft,
+    head: headRefOid,
+    checks: checksOf(statusCheckRollup ?? []),
+  }))
   return { read, more: read.length === READ }
 }
 

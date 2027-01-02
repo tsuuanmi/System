@@ -1,5 +1,5 @@
 ---
-summary: What a run of the merge program does and prints, how to free a head it tried, and its timer
+summary: What a run of the merge program does, prints and leaves for status, how to free a head it tried, and its timer
 covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/merge/bin/merge.ts]
 ---
 # What a run does
@@ -22,6 +22,12 @@ covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/m
 | `ask` | The gate answers `ask`, or it goes into another branch or comes from another repository, where its author can mark it ready |
 
 The exit status is 1 when something was not read or judged, the list was cut at the newest 1000 open pull requests, a merge, join or start of CI failed or its outcome is not known, the lock was not free, or the run was stopped. A join that GitHub refuses, as for a conflict, and a head that was tried leave it 0.
+
+## What it leaves for `status`
+
+At its end a run that read the list of the open pull requests, also one without `--merge`, writes `merge-answers.json` in the [Host home](../../host/docs/host-home.md): the time, the repository, and the head, `<what>` and the start of `<reason>` of each pull request, at most the 100 with the highest numbers. It replaces the file of the run before. [`status`](../../../docs/operations/answer-how-system-is-doing.md#read-status) gives each open pull request its answer from there.
+
+A run that was stopped, or that could not read that list, leaves the earlier file. One that cannot write the file says so on one line of stderr; its merges, joins, starts and exit status are the same. The file is of one repository: where timers run the program for several, it holds the last run alone.
 
 ## A head that was tried
 
