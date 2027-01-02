@@ -209,9 +209,8 @@ test('an answer that breaks a rule is asked for once more with the reason; after
   await s.look()
   s.answer('no block')
   await s.look()
-  // One that failed counts as one that was refused.
-  s.answer(undefined)
-  const why = `its Topics get no outline yet: ${s.judged[1]!.work} không xong; it is asked for again once the direction or what was said of it changes`
+  s.answer('no block')
+  const why = 'its Topics get no outline yet: khối json không đúng dạng; it is asked for again once the direction or what was said of it changes'
   assert.equal(await s.look(), why)
   s.at(1000)
   s.put('research/directions/shoals.yml', yaml({ approved: { at: '2026-12-31', by: 'session' } }))
@@ -231,6 +230,107 @@ test('an answer that breaks a rule is asked for once more with the reason; after
   s.answer({ topics: [DEPTHS] })
   await s.look()
   assert.deepEqual([s.judged.length, s.files('topics')], [5, ['depths.yml']])
+})
+
+test('after two Works that gave no answer the outlines are asked for again a day later, and only refused answers, two of them in all, end the asking until the direction changes', async () => {
+  const prefix = 'its Topics get no outline yet: '
+  const changes = 'it is asked for again once the direction or what was said of it changes'
+  const later = (day: string) => `${changes}, or from 2027-01-${day}T04:49Z on`
+  const refusal = 'khối json không đúng dạng'
+  const s = garden()
+  /** Ends the Work that runs, and looks: what it says then. */
+  const ends = async (answer: string | undefined) => (s.answer(answer), (await s.look())?.replace(prefix, ''))
+  await s.look()
+  assert.equal(await ends(undefined), undefined, 'once more at once')
+  Object.assign(s.judged[1]!, { status: 'cancelled' })
+  const waits = `${s.judged[1]!.work} không xong; ${later('01')}`
+  assert.equal((await s.look())?.replace(prefix, ''), waits)
+  s.at(23.9)
+  assert.equal((await s.look())?.replace(prefix, ''), waits)
+  assert.equal(s.judged.length, 2)
+  s.at(24)
+  assert.equal(await s.look(), undefined)
+  assert.deepEqual([s.judged.length, s.judged[2]!.key.split('/')[4], s.reasons()[2]], [3, '3', ''])
+  // One refused answer and one Work without: the refused one is asked for once more, with its reason, when Works answer again.
+  assert.equal(await ends(undefined), undefined)
+  assert.equal(await ends('no block'), `${refusal}; ${later('02')}`)
+  s.at(48)
+  assert.equal(await s.look(), undefined)
+  assert.match(s.reasons()[4]!, /refused by a program: khối json không đúng dạng\./)
+  assert.equal(await ends('no block'), `${refusal}; ${changes}`)
+  s.at(1000)
+  assert.equal((await s.look())?.replace(prefix, ''), `${refusal}; ${changes}`)
+  assert.equal(s.judged.length, 5)
+  // The reason goes along over an outage too.
+  const late = garden()
+  await late.look()
+  late.answer('no block')
+  await late.look()
+  late.answer(undefined)
+  await late.look()
+  late.at(24)
+  await late.look()
+  assert.match(late.reasons()[2]!, /refused by a program: khối json không đúng dạng\./)
+  // Another wording has two tries of its own.
+  s.put('research/directions/shoals.yml', yaml({ goal_en: 'Know them all.' }))
+  await s.look()
+  assert.equal(await ends('no block'), undefined)
+  assert.equal(await ends('no block'), `${refusal}; ${changes}`)
+  assert.equal(s.judged.length, 7)
+
+  // A state that has no count of the answers rests.
+  const old = garden()
+  await old.look()
+  const { of } = old.yml('state/.outlines-shoals.json')
+  old.put('research/state/.outlines-shoals.json', { try: 2, of, why: 'w-0000000000000001 không xong', failed: START })
+  old.at(1000)
+  assert.equal(await old.look(), `${prefix}w-0000000000000001 không xong; ${changes}`)
+  // So does one whose second try is under way.
+  old.put('research/state/.outlines-shoals.json', { try: 2, of, why: refusal, work: old.judged[0]!.work })
+  old.answer('no block')
+  assert.equal(await old.look(), `${prefix}${refusal}; ${changes}`)
+})
+
+test('a new Topic whose name another direction of the Project lists is refused, and that direction gets an outline of its own', async () => {
+  for (const listed of ['den-bien-phao', 'garden/den-bien-phao']) {
+    const s = garden()
+    const wharf = { title: 'Lights', goal: 'Know the lights.', state: 'proposed', topics: ['harbour/quays', listed] }
+    s.put('research/directions/wharf.yml', wharf)
+    await s.look()
+    s.answer({ topics: [DEPTHS, NEWS] })
+    await s.look()
+    assert.match(s.reasons()[1]!, /: đề cương thứ 2 là một Topic mới trùng tên với một Topic đã có\./)
+    s.answer({ topics: [DEPTHS] })
+    await s.look()
+    assert.deepEqual(s.files('topics'), ['depths.yml'])
+    s.put('research/directions/wharf.yml', { ...wharf, state: 'approved', topics: [listed] })
+    await s.look()
+    assert.match(String(s.judged[2]!.task.context), /=== TOPIC den-bien-phao: /)
+    s.answer({ topics: [entry('den-bien-phao', 'Đèn')] })
+    await s.look()
+    assert.equal(s.yml('topics/den-bien-phao.yml').direction, 'wharf')
+
+    // Also where it is listed while an answer that was taken waits for its direction.
+    const t = garden()
+    await t.look()
+    t.answer({ topics: [DEPTHS, NEWS] })
+    await t.look({ text: async (id) => (t.put('research/directions/shoals.yml', yaml({ state: 'paused' })), t.host.text(id)) })
+    assert.ok(t.yml('state/.outlines-shoals.json').after)
+    t.put('research/directions/wharf.yml', { ...wharf, topics: [listed] })
+    t.put('research/directions/shoals.yml', AIMS)
+    await t.look()
+    assert.deepEqual([t.files('topics'), t.judged.length], [[], 2])
+    // Not for a Topic that both list, nor for a new one that is written already: a stop can leave the rest.
+    const u = garden()
+    await u.look()
+    u.answer({ topics: [DEPTHS, NEWS] })
+    await u.look({ text: async (id) => (u.put('research/directions/shoals.yml', yaml({ state: 'paused' })), u.host.text(id)) })
+    u.put('research/topics/den-bien-phao.yml', { ...written(NEWS, { made: 'x' }), state: 'closed' })
+    u.put('research/directions/wharf.yml', { ...wharf, topics: [listed, 'depths'] })
+    u.put('research/directions/shoals.yml', AIMS)
+    await u.look()
+    assert.deepEqual([u.files('topics'), u.judged.length], [['den-bien-phao.yml', 'depths.yml'], 1])
+  }
 })
 
 test('a direction is asked for while it is approved and a Topic of it has no outline, or it was never outlined, and what stands in the way is told', async () => {
@@ -430,6 +530,102 @@ test('a private word of the direction, its feedback, a report, a title or a name
   // Of a new Topic `from` has the name that its results are looked for by, and no text of it holds the word.
   const { from, ...news } = s.yml('topics/den-bien-phao.yml')
   assert.deepEqual([from, /heron/i.test(JSON.stringify(news))], [['heron/quays'], false])
+})
+
+test('a word that another direction lists as private, or one of the Project that a Topic is of, is in no Task and no outline, also as the name of a Topic', async () => {
+  const aims = yaml({ topics: ['depths', 'acme-works', 'hai-au-bay', 'harbour/quays', 'harbour/blue-fin'] })
+  const made = () => {
+    const s = garden(aims)
+    // Whatever its state, and also where a list of its own is no list of Topics.
+    s.put('research/directions/tides.yml', { title: 'Tides', state: 'paused', private: ['Acme Works', 'Hải Âu'] })
+    s.put('research/directions/odd.yml', { topics: 7, private: ['Grey Seal'] })
+    s.put('../harbour/research/directions/fish.yml', { title: 'Fish', state: 'proposed', private: ['Blue Fin'] })
+    s.put('research/topics/grey-seal.yml', written(DEPTHS, { state: 'closed' }))
+    const page = (path: string, topic: string, title: string, note: string) =>
+      s.put(path, { topic, title, updated: START, work: 'w-0000000000000009', insights: [], note })
+    page('learning/depths.yml', 'depths', 'Depths for Acme Works', 'Told by ACME works, as acme-works has it, and by Grey Seal.')
+    page('../harbour/learning/quays.yml', 'quays', 'Quays', 'Measured by Blue Fin.')
+    s.result('depths', 'How deep is Acme  Works?')
+    s.result('grey-seal', 'Where is Hải Âu?')
+    return s
+  }
+  const s = made()
+  assert.equal(await s.look(), undefined)
+  const context = String(s.judged[0]!.task.context)
+  const PRIVATE = /acme[\s-]+works|h[ảa]i[\s-][âa]u|grey[\s-]seal|blue[\s-]fin/i
+  assert.deepEqual(
+    context.split('\n').filter((one) => PRIVATE.test(one)),
+    [],
+  )
+  assert.doesNotMatch(JSON.stringify(s.judged[0]!.task), PRIVATE)
+  for (const part of [
+    '=== TOPIC depths: Depths for [private]\nQuestions asked: How deep is [private]?\nReport now:\nTold by [private], as [private] has it, and by [private].',
+    '=== TOPIC topic-2: topic-2\n',
+    '=== TOPIC topic-3: topic-3\n',
+    '=== TOPIC harbour/quays: Quays\nQuestions asked: none\nReport now:\nMeasured by [private].',
+    '=== TOPIC harbour/[private]: harbour/[private]\n',
+    '=== TOPIC [private]: [private] (has an outline already, do not give one)\nQuestions asked: Where is [private]?',
+  ])
+    assert.ok(context.includes(part), part)
+
+  const good = [DEPTHS, entry('topic-2', 'Một chỗ'), entry('topic-3', 'Hai chỗ'), NEWS]
+  const secret = (n: number) => `: đề cương thứ ${n} có thông tin riêng. Keep`
+  for (const [answers, why] of [
+    [[{ ...DEPTHS, serves: 'Quyết định của Acme Works.' }, ...good.slice(1)], secret(1)],
+    [[{ ...DEPTHS, accept: ['trang của Blue Fin'] }, ...good.slice(1)], secret(1)],
+    [[{ ...DEPTHS, title: 'Độ sâu, hai-au' }, ...good.slice(1)], secret(1)],
+    // The name of its file alone would say it.
+    [[...good.slice(0, 3), entry(null, 'Acme: Works')], secret(4)],
+  ] as const) {
+    const t = made()
+    await t.look()
+    t.answer({ topics: answers })
+    await t.look()
+    assert.ok(t.reasons()[1]!.includes(why), t.reasons()[1])
+    assert.deepEqual(t.files('topics'), ['grey-seal.yml'])
+  }
+  s.answer({ topics: good })
+  await s.look()
+  assert.deepEqual(s.files('topics'), ['acme-works.yml', 'den-bien-phao.yml', 'depths.yml', 'grey-seal.yml', 'hai-au-bay.yml'])
+
+  // An answer that was taken and waits for the direction is not written with what became private since.
+  const t = garden()
+  await t.look()
+  t.answer({ topics: [{ ...DEPTHS, accept: ['trang của Acme Works'] }] })
+  const pause = () => t.put('research/directions/shoals.yml', yaml({ state: 'paused' }))
+  await t.look({ text: async (id) => (pause(), t.host.text(id)) })
+  assert.ok(t.yml('state/.outlines-shoals.json').after)
+  t.put('research/directions/tides.yml', { title: 'Tides', private: ['Acme Works'] })
+  t.put('research/directions/shoals.yml', AIMS)
+  assert.equal(await t.look(), undefined)
+  assert.deepEqual([t.files('topics'), t.judged.length], [[], 2])
+  t.answer({ topics: [DEPTHS] })
+  await t.look()
+  assert.deepEqual(t.files('topics'), ['depths.yml'])
+
+  // Words that cannot be read are not taken for none.
+  for (const [path, value] of [
+    ['research/directions/tides.yml', 'title: [heron'],
+    ['research/directions/tides.yml', { private: { heron: 1 } }],
+    ['../harbour/research/directions/fish.yml', 'title: [heron'],
+  ] as const) {
+    const u = made()
+    u.put(path, value)
+    const file = path.replace('../', '').replace(/^research/, 'garden/research')
+    const why = (await u.look())!
+    assert.ok(why.startsWith(`its Topics get no outline yet: ${file} cannot be used, and it may list what is private: `), why)
+    assert.doesNotMatch(why, /heron/)
+    assert.equal(u.judged.length, 0)
+  }
+  // Nor is an answer that comes meanwhile: it waits, and counts as none that was refused.
+  const v = garden()
+  await v.look()
+  v.answer({ topics: [DEPTHS] })
+  v.put('research/directions/tides.yml', 'title: [heron')
+  assert.match((await v.look())!, /: garden\/research\/directions\/tides\.yml cannot be used, and it may list what is private: /)
+  v.put('research/directions/tides.yml', { title: 'Tides' })
+  assert.equal(await v.look(), undefined)
+  assert.deepEqual([v.files('topics'), v.judged.length], [['depths.yml'], 1])
 })
 
 test('a stop at any write and any call writes each outline, `outlined` and the record once; an outline that is there is not changed, and a direction that is paused meanwhile gets nothing', async (t) => {

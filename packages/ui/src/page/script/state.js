@@ -15,6 +15,11 @@ const S = {
   // What was chosen on Home, what stands beside its list by itself, and the address that each other page was left at.
   at: undefined,
   first: '',
+  // What was answered on Home since the last read, each as it stood before, the rows of Home with their goals in the order in which they
+  // stood then, and how far the list was scrolled on a phone when a row was opened.
+  answered: new Map(),
+  rows: new Map(),
+  top: 0,
   // The goal that stands beside the list by itself, by its row.
   goal: '',
   left: {},

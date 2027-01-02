@@ -81,9 +81,8 @@ export async function prepareScratch(installed: string, profile: string, account
       { id: 'ui', disabled: true },
       { id: 'mcp', disabled: true },
     ]
-    for (const id of new Set([...[...rows.keys()].filter((id) => RUNTIMES.includes(moduleOf(id))), ...listed.map((row) => row.id)])) {
-      const kept = listed.find((row) => row.id === id)?.accounts.filter((account) => accounts.includes(account.ref)) ?? []
-      // Disabled, not emptied: a Claude Code row without Accounts runs on the operator's own login.
+    for (const { id, accounts: all } of listed) {
+      const kept = all.filter((account) => accounts.includes(account.ref))
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
         const config: Record<string, unknown> = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(moduleOf(id)) ? { root } : {}) }

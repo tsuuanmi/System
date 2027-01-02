@@ -32,10 +32,4 @@ Beside the turn the Runtime asks the CLI for its `--version`, which the record o
 
 ## Settings
 
-The fields are in [Settings](docs/settings.md).
-
-| Row | Without an Account |
-| --- | --- |
-| `claude-code` | One Worker on the operator's own login |
-| `codex` | None |
-| `antigravity`, for the synthesis of a research only | None. The Profile does not name [this row](docs/antigravity.md#set-it-up) |
+The fields are in [Settings](docs/settings.md). **A row that lists no Account has no Worker.** The Profile names `claude-code` and `codex`, but not `antigravity`, which is [for the synthesis of a research only](docs/antigravity.md#set-it-up).

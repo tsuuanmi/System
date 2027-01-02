@@ -9,7 +9,7 @@ The sandbox confines the commands of the Workers of the rows `claude-code` and `
 
 1. **Make the directories.** `commandHome`, [with a package store in it](../../packages/runtime/docs/confinement.md#this-repository-in-the-sandbox): without it every Attempt fails. And the `root` of both rows, `mkdir -m 700 ~/.sw`. For `claude-code` its real path may have [at most 26 bytes](../../packages/runtime/docs/confinement.md#sockets-and-temporary-directories), less one for each digit of your user ID. These rows with this `root` have not been run with the real command lines. When your home is too long: `sudo install -d -m 700 -o "$USER" /srv/sw`.
 
-2. **Write the rows.** A patch's `config` replaces the whole row config, so keep the `accounts` and other [fields](../../packages/runtime/docs/settings.md) your rows have:
+2. **Write the rows.** A patch's `config` replaces the whole row config, so keep the other [fields](../../packages/runtime/docs/settings.md) your rows have, first the `accounts`: a row without them has no Worker.
 
    ```yaml
    - id: checks

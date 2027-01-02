@@ -45,9 +45,9 @@
 # until the setting `judge` names a repository for it.
 - id: research-flow
   name: '@system/research/flow'
+# No Account listed, no Worker, here and in `codex`: neither uses the operator's own login.
 - id: claude-code
   name: '@system/runtime/claude-code'
-# No Account listed, no Worker: it never uses the operator's own Codex login.
 - id: codex
   name: '@system/runtime/codex'
 # No Account listed, no Worker: website sessions are explicit credentials.

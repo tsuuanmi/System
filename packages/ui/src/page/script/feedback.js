@@ -12,6 +12,10 @@ const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
   USE = { used: 'Used', unused: 'Not used' },
   asksUse = (r) => WAITS.includes(r.kind) && (r.state === 'done' || !!own(USE, r.state)),
   answersOf = (r) => (asksUse(r) ? USE : own(ANSWERS, r.kind)),
+  // Whether it counts as not used by now, also where that came after the view was read.
+  isUnused = (r) => r.state === 'unused' || !!r.unused || (r.state === 'done' && !!r.unusedFrom && clock() > new Date(r.unusedFrom)),
+  // What became of it, in a word.
+  stateSays = (r) => (r.state === 'unknown' ? 'State not known' : isUnused(r) ? USE.unused : cap1(r.state)),
   waitsNow = (r) => r.state === 'proposed' && WAITS.includes(r.kind),
   // The number of the results of these Topics that wait, as a row says it.
   waitingOf = (L) => L.flatMap((t) => t.results).filter(waitsNow).length,
@@ -230,6 +234,10 @@ const send = async (press) => {
       draw()
     }
   if (!body.project) return say('Choose a Project, then press Start again.', true)
+  const onHome = () => view0() === 'home' && openIs(rowOfPress(body, thing)),
+    first = onHome()
+  // From here on: a read can have the press before its answer comes.
+  if (first) staysHome(first)
   const post = () => written('feedback', { token: D.feedback.token, ...body }),
     sent = ofDialog(press) ? once(post) : alone(keyOf(press), post)
   if (!own0) say(SENDING)
@@ -240,6 +248,9 @@ const send = async (press) => {
       true,
     )
     // It may have been kept, or the thing be another now: then this brings the other button. Else the same one can be pressed at once.
+    // On Home its row stays then too, with what was told here.
+    const was = onHome()
+    if (was) staysHome(was)
     await load()
     if (!draft && !$('send-' + press)) settle(keyOf(press))
     return
@@ -248,7 +259,9 @@ const send = async (press) => {
   if (draft && S.draft[draft] === body[press === 'start' ? 'goal' : 'text']) delete S.draft[draft]
   delete S.told[thing]
   if (S.change === thing) S.change = undefined
+  const was = onHome()
   take(a)
+  const opened = was && answeredHome(was)
   // A view that was asked for before the press does not have it. While others are on their way none is read: the last of them does that.
   if (going.size) {
     asking++
@@ -258,8 +271,15 @@ const send = async (press) => {
   const from = document.activeElement?.id
   draw()
   settle(keyOf(press))
+  // The next thing of Home opened in the place of this one, its buttons where these were: nor does it take the second half of the press.
+  if (opened) {
+    if (opened.thing) settle(opened.thing)
+    if (!wide()) scrollTo(0, openHome() ? 0 : S.top)
+    focusOn($('view').querySelector(wide() ? '.pane h2' : 'h1'))
+  }
   // The button that was pressed is gone: the focus goes to the one in its place, or to the heading.
-  if (!own0 && from && !$(from)) ($('change-' + keyOf(from)) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
+  else if (!own0 && from && !$(from))
+    ($('change-' + keyOf(from)) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
   if (!going.size) load()
 }
 

@@ -65,8 +65,8 @@ const call: typeof ask = (path, name, params, options) => {
 const dirs: string[] = []
 after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 
-/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(_t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
+/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given, else on one or, where it publishes, two with a stand-in login. */
+function site(_t: TestContext, accounts?: object[], slots = 1, publish = false): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
   dirs.push(dir)
   const home = join(dir, 'home')
@@ -88,10 +88,10 @@ function site(_t: TestContext, accounts: object[] = [], slots = 1, publish = fal
     writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
   }
   // What a Host opens a pull request for is read by another Account.
-  if (publish && accounts.length === 0) {
+  if (accounts === undefined) {
     accounts = [
       { ref: 'claude-code/1', tokenRef: 'WRITER' },
-      { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'] },
+      ...(publish ? [{ ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'] }] : []),
     ]
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in-too\n', { mode: 0o600 })
   }
@@ -942,7 +942,7 @@ StatementSync.prototype.run = function (...values) {
   test('the Host publishes once the Check passed, repairs once and recovers between push and opening; a review by another Account reads the pull request at its head and stands in the one comment of the Host', {
     timeout: 300_000,
   }, async (t) => {
-    const { home, repo } = site(t, [], 1, true)
+    const { home, repo } = site(t, undefined, 1, true)
     mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
     writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
     const child = await serve(t, home)
@@ -1061,7 +1061,7 @@ StatementSync.prototype.run = function (...values) {
   test('work.show gives the verdicts of each reading on the criteria with the commit that was read: before and after the repair inside a Work, and of a review Work', {
     timeout: 300_000,
   }, async (t) => {
-    const { home, repo } = site(t, [], 1, true)
+    const { home, repo } = site(t, undefined, 1, true)
     await serve(t, home)
     const read = (verdict: string, finding = 'none', important = 0) => ({
       mode: 'text',
@@ -1106,7 +1106,7 @@ StatementSync.prototype.run = function (...values) {
     timeout: 300_000,
   }, async (t) => {
     const machine = 'laptop-7q'
-    const { dir, home, repo } = site(t, [], 1, true)
+    const { dir, home, repo } = site(t, undefined, 1, true)
     const path = join(home, 'cordis.patch.yml')
     writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 1 } }]))
     await serve(t, home)
@@ -1506,7 +1506,9 @@ StatementSync.prototype.run = function (...values) {
     assert.ok(signedOutSince! >= first.admittedAt && signedOutSince! <= first.updatedAt, `${signedOutSince} is when the first of the two ended`)
     assert.deepEqual(operator, [{ account: 'claude-code/1', since: signedOutSince }])
     assert.equal((await run('Work again.', adds)).status, 'succeeded')
-    assert.deepEqual(await seen(), { account: 'claude-code/1', state: 'blind', used: {}, operator: [] })
+    const { noReadingSince, ...account } = await seen()
+    assert.ok(noReadingSince, 'the stand-in gives a probe no reading')
+    assert.deepEqual(account, { account: 'claude-code/1', state: 'blind', used: {}, operator: [] })
   })
 
   test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', {
@@ -1640,7 +1642,7 @@ syncBuiltinESMExports()`
   test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', {
     timeout: 300_000,
   }, async (t) => {
-    const { dir, home, repo } = site(t)
+    const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' }])
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
     mkdirSync(join(home, 'accounts', 'codex'), { recursive: true })
     mkdirSync(join(dir, 'linked-account'))
@@ -2342,16 +2344,16 @@ syncBuiltinESMExports()`
     await refuses(view.task, args)
   })
 
-  test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', {
+  test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers; while it lists none the Host is ready and has no Worker of it', {
     timeout: 300_000,
   }, async (t) => {
     const one = { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' }
     const two = { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }
     const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
-    const { dir, home, repo } = site(t, [one], 3)
+    const { dir, home, repo } = site(t, [], 3)
     const path = join(home, 'cordis.patch.yml')
     const boot = JSON.parse(readFileSync(path, 'utf8'))
-    const save = (accounts: object[], ...others: object[]) =>
+    const save = (accounts: object[] | undefined, ...others: object[]) =>
       writeFileSync(path, JSON.stringify([boot[0], { id: 'claude-code', config: { ...boot[1].config, accounts } }, ...others]))
     const tokens = (...names: string[]) =>
       writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n${names.map((name) => `  ${name}: value-of-${name}\n`).join('')}`, { mode: 0o600 })
@@ -2371,6 +2373,10 @@ syncBuiltinESMExports()`
     const comes = (holds: () => Promise<boolean>, what: string) => until(holds, async () => `${what}: ${JSON.stringify([await refs(), await settings()])}`)
     const submit = async (words: string, plan: object) =>
       (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
+
+    assert.deepEqual([await refs(), await settings()], ['', { pendingRestart: [] }], 'a Host that starts with no Account')
+    save([one])
+    await comes(async () => (await refs()) === 'claude-code/1', 'the first Account is not listed')
 
     const first = await submit('Outlive the Account.', { until: join(dir, 'release'), out: join(dir, 'first.json') })
     await appears(join(dir, 'first.json'))
@@ -2399,6 +2405,15 @@ syncBuiltinESMExports()`
     for (const work of [first, third]) {
       const { status, reason, steps } = await finished(home, work)
       assert.deepEqual([status, steps[0]!.attempts.map((attempt) => attempt.worker)], ['succeeded', ['claude-code/1']], reason)
+    }
+
+    // The last Account leaves, and with it the last Worker, also where the row has no list.
+    for (const none of [[], undefined]) {
+      save(none)
+      await comes(async () => (await refs()) === '', `a Worker is left with ${none ? 'an empty list' : 'no list'}`)
+      assert.deepEqual(await settings(), { pendingRestart: [] })
+      save([one])
+      await comes(async () => (await refs()) === 'claude-code/1', 'the Account is not listed again')
     }
 
     // A refused row changes nothing of its own; the good row beside it applies, and the work row waits for a restart.

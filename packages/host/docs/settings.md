@@ -61,4 +61,4 @@ A marked Account takes no step until its mark ends: [the states](../../../docs/o
 
 To clear one sooner, remove the Account from its row and save. When `system worker list` no longer names it, add it back. A restart clears `signed-out` and `over`, and keeps `paused` and `resting`.
 
-**Never remove the only Account of `claude-code`**: while the row lists none, its steps run on [your own login](../../runtime/docs/settings.md). Restart the Host there. The Host does not read your own login, so signing in again does not end its mark: its rest or a restart does.
+**With its only Account out, a row has no Worker**: a step that no other row can take waits until one is listed, and a new Work with such a step is refused.

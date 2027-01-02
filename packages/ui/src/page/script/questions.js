@@ -46,23 +46,11 @@ const short = (t, most) =>
 
 const askId = (a) => `ask ${a.project} ${a.item} ${a.at}`
 
-// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from, and `under` a line below it.
-const item = (id, data, project, name, fact, whole = name, now = false, under = '') =>
-  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span${under && ' class="two"'}><span data-fit="" class="t">${e(name)}</span>${under && `<span class="rec">${e(under)}</span>`}</span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
-
-// Its fact is how long ago it was asked, and below it stands what is recommended, as much as one line holds.
-const askRow = (a, at) => {
-  const k = askId(a)
-  return item(
-    k,
-    `wait="${e(k)}"`,
-    a.project,
-    brief(a.question),
-    ago(a.at) + ' ago',
-    flat(a.question),
-    at?.kind === 'wait' && at.key === k,
-    'Recommended: ' + brief(a.recommend),
-  )
+// The row of a question at its goal, which opens it: the dot of its Project, its name, how long ago it was asked, and below it what is
+// recommended, as much as one line holds.
+const askRow = (a) => {
+  const k = e(askId(a))
+  return `<button class="it" id="${k}" data-wait="${k}"${tip(flat(a.question))}>${rowDot(a.project)}<span class="two"><span data-fit="" class="t">${e(brief(a.question))}</span><span class="rec">${e('Recommended: ' + brief(a.recommend))}</span></span><span class="st">${ago(a.at)} ago</span></button>`
 }
 
 // A pull request whose merge is asked: its title while it is open, and its state where that is another.
@@ -72,14 +60,24 @@ const askedPull = (p) => {
   return `<div>${open ? `<p>${e(bare(open.title))}</p>` : ''}<p class="d say">${e(p.repository || '')} ${pr(p)} ${e(state || '')}</p></div>`
 }
 
-// A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is recommended,
-// the detail and the pull requests. A line of a list in the detail begins with a dot, and the backticks and `**` of Markdown
+// A question that is opened, in the parts of `OPENS` in home.js: whose it is, the whole of it, when it was asked, and what follows: what is
+// recommended, the detail and the pull requests. A line of a list in the detail begins with a dot, and the backticks and `**` of Markdown
 // are left out, but not those of a path such as `src/**`.
-const askPane = (a) => {
+const askParts = (a) => {
   const say = (t) =>
     prose(
       t.replace(/`|(?<![/*])\*\*(?![/*])/g, ''),
       a.pulls.filter((p) => link(p.url) && p.repository),
     )
-  return `${paneHead(whose(a.project), `<span class="say">${say(headOf(a.question))}</span>`, `Asked ${ago(a.at)} ago`)}<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>${a.detail ? `<div class="note say">${say(a.detail.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''}${a.pulls.map(askedPull).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`
+  return [
+    whose(a.project),
+    `<span class="say">${say(headOf(a.question))}</span>`,
+    `Asked ${ago(a.at)} ago`,
+    `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>${a.detail ? `<div class="note say">${say(a.detail.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''}${a.pulls.map(askedPull).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`,
+  ]
+}
+// The same in a dialog.
+const askPane = (a) => {
+  const [who, name, when, html] = askParts(a)
+  return paneHead(who, name, when) + html
 }

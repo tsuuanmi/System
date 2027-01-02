@@ -24,6 +24,10 @@ export interface Trying {
   why?: string
   /** When the last try of a row was refused. */
   failed?: string
+  /** How many answers were refused, where that and no time ends the asking. */
+  refused?: number
+  /** Why the last of these was: `why` can be of a Work after it that gave none. */
+  refusal?: string
 }
 const text = z.string()
 const time = text.refine((value) => !Number.isNaN(Date.parse(value)))
@@ -37,6 +41,8 @@ export const trying = z.looseObject({
   work: text.optional(),
   why: text.optional(),
   failed: time.optional(),
+  refused: z.int().nonnegative().optional(),
+  refusal: text.optional(),
 })
 
 /** Why the last answer was refused, and when it is asked for again. */
@@ -56,7 +62,8 @@ interface Asker {
 
 /**
  * Has a Work think, one step a look, and carries its answer out: `true` once that was done, else why it stands still, or nothing while
- * the Work runs. An answer that is refused is asked for once more with the reason, and later in a new row.
+ * the Work runs. An answer that is refused is asked for once more with the reason, and later in a new row. With `until` two answers that
+ * were refused are the last ones, however many Works between them gave none.
  */
 export async function think<T extends Trying>(
   one: T | undefined,
@@ -77,14 +84,17 @@ export async function think<T extends Trying>(
     /** Whether a row that failed is over, whatever the time, and how that is told. */
     isOver?(one: T): boolean
     sooner?: string
-    /** When a row that failed is asked for again, where that is no matter of time: then `isOver` alone says so. */
+    /** When it is asked for again after two refused answers, where that is no matter of time: then `isOver` alone says so. */
     until?: string
   },
   { host, project, topic, isPrivate, keep }: Asker,
 ): Promise<true | string | undefined> {
-  const left = (one: T) => of.rests(of.until === undefined ? laterOf(one, of.sooner) : `${one.why}; it is asked for again ${of.until}`)
+  // A row that failed and has no count rests.
+  const isLast = (one: T) => of.until !== undefined && (one.refused ?? IN_A_ROW) >= IN_A_ROW
+  const left = (one: T) =>
+    of.rests(isLast(one) ? `${one.why}; it is asked for again ${of.until}` : laterOf(one, of.until === undefined ? of.sooner : `${of.until}, or `))
   if (one?.failed !== undefined && !of.isOver?.(one)) {
-    if (of.until !== undefined || host.now() < Date.parse(one.failed) + AGAIN_MS) return left(one)
+    if (isLast(one) || host.now() < Date.parse(one.failed) + AGAIN_MS) return left(one)
   }
   if (one?.work !== undefined && one.failed === undefined) {
     const { work: id } = one
@@ -97,9 +107,12 @@ export async function think<T extends Trying>(
       const why = isDone ? of.take(one, id, answer) : `${id} không xong`
       if (why === undefined) return true
       const { key: _, repository: __, commit: ___, work: ____, ...rest } = one
-      one = { ...rest, why } as T
+      // Where a try has no count, it counts as refused.
+      const isAnswered = isDone && work.result !== undefined
+      const refused = (one.refused ?? (one.why === undefined ? 0 : 1)) + (isAnswered ? 1 : 0)
+      one = { ...rest, why, ...(of.until === undefined ? {} : { refused, ...(isAnswered ? { refusal: why } : {}) }) } as T
       of.put(one)
-      if (one.try % IN_A_ROW === 0) {
+      if (one.try % IN_A_ROW === 0 || (of.until !== undefined && isLast(one))) {
         delete one.task
         one.failed = timeOf(host)
         keep()

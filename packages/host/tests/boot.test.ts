@@ -327,7 +327,7 @@ test('serve beside a running check ends with a status after which the unit start
   assert.deepEqual(await serving.exited, [0, null])
 })
 
-test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and runs no row without an Account', async (t) => {
+test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and leaves a row that lists none as it is', async (t) => {
   const home = scratch(t)
   const far = {
     id: 'antigravity',
@@ -349,7 +349,8 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   remove()
   const given = (id: string) => patches.findLast((patch) => patch.id === id) as { disabled?: boolean; config?: { root?: string; denyRead?: string[] } }
   for (const id of ['second', 'third']) assert.deepEqual([given(id).config?.root, given(id).config?.denyRead], [attempts, [home]], id)
-  assert.equal(given('bare').disabled, true, "without Accounts it would run on the operator's own login")
+  assert.equal(given('codex'), undefined, 'a row that lists no Account has no Worker, so it is left as it is')
+  assert.equal(given('bare'), undefined)
 })
 
 test('a backup goes on when a directory of logins is gone before it is listed, and follows no entry that is a link into `backups/`', (t) => {

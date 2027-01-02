@@ -207,9 +207,9 @@ const told = (line: string, result: WorkerResult): WorkerResult => ({ ...result,
  * The Worker `here` of an Account, whose Attempts go to the first machine that the Account names, lists their repository and
  * takes them. A Worker without a machine settles through this too: an Attempt may have gone before the setting was taken out.
  */
-export function withMachine(here: Worker, row: Row, account?: Account, given: Partial<typeof CLOCKS> = {}): Worker {
+export function withMachine(here: Worker, row: Row, account: Account, given: Partial<typeof CLOCKS> = {}): Worker {
   const clocks = { ...CLOCKS, ...given }
-  const machines = namesOf(account?.machine).flatMap((named) => row.machines.filter(({ name }) => name === named))
+  const machines = namesOf(account.machine).flatMap((named) => row.machines.filter(({ name }) => name === named))
   const say = (at: SshMachine, attempt: string, what: string) => process.stderr.write(`claude-code: ${at.name}: Attempt ${attempt}: ${what}\n`)
 
   /** Asks until there is an answer that `use` takes. An error of either that `again` does not take is thrown. Each time but the first, `before` comes first. */
@@ -318,7 +318,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     const from = worker.kept ?? named.commit
     const lfs = await namesLfs(path, from, signal)
     if (lfs !== undefined) throw new Error(`the files of Git LFS, which ${lfs} names, would not come back from there`)
-    const { ref, tokenRef, models, sessionDays } = account!
+    const { ref, tokenRef, models, sessionDays } = account
     const { sandbox, timeoutMinutes, model } = row
     const own = Object.fromEntries(Object.keys(settings).map((key) => [key, at[key as keyof typeof settings]]))
     // Without the `configDir` of the Account, a path of the Host's machine: the program there has a place for it.

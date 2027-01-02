@@ -361,8 +361,8 @@ test('a file of research that cannot be used is left out whole with why, without
     'outcomes.yml',
   )
   assert.deepEqual(
-    readLearning(home, undefined, now).research.results.map((one) => one.unused),
-    [true, true, ...Array(7).fill(undefined)],
+    readLearning(home, undefined, now).research.results.map((one) => one.unused ?? one.unusedFrom),
+    [true, true, '2026-01-15T09:00:00.000Z', ...Array(6).fill(undefined)],
   )
   rmSync(join(home, 'projects/shop/research/outcomes.yml'))
   for (let n = 100; n < 300; n++) research(outline(), `topics/a${n}.yml`)

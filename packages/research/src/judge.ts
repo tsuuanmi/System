@@ -15,6 +15,8 @@ const TRIES = 2
 /** The most Questions of its own that a Topic asks for one point, counted from the operator's last word on it. */
 const MOST = 3
 const QUOTED = 500
+/** The fewest characters of what an amendment asks, and the most of it in Vietnamese, as in a first outline, and in English. */
+const ASK = { least: 11, most: 600, english: 299 }
 export const LEVELS = ['very low', 'low', 'moderate', 'high']
 const WAY =
   'Answer with the two lines your instructions ask for first, then exactly the fenced blocks asked for and nothing else (no Findings section). Read no file of the repository: everything is in the context.'
@@ -133,7 +135,7 @@ export function judgementTask(
 - next: at most ${NEXT} Questions, the point that matters most to the decision and stands weakest first. Prefer a proposal: "from" is its number, else null. Join two proposals that ask the same. None for a point that is answered, none that repeats ASKED. Each stands alone: title in Vietnamese, at most 110 characters; goal in English, 40 to 150 words: which pages to open first and what to report, as numbered points; decides and evidence, one sentence each in English. No name of a person, company, account, path or machine. An empty list is right when every point is answered or nothing public is likely to help.
 - measure: proposals that only an own trial can answer and that matter. outside: proposals worth telling the operator that lie outside the outline. The rest is dropped without a word.
 - read: null, unless WHAT THE OPERATOR SAID asks that every page of a site, a blog or a list be read and that has not been done: then the address under which those pages stand, such as "https://site.example/blog/". A program lists them and has each read whole.
-- amend: [] unless what was learned or what the operator said shows that the outline itself is wrong: then {"do":"add|change|drop","id":"P9","ask":"","ask_en":"","why":""}, at most one. "ask" in Vietnamese, plain and short for a person who decides, and "ask_en" the same in English for the Workers that search: each limit, number and name is in both. "why" in Vietnamese.`,
+- amend: [] unless what was learned or what the operator said shows that the outline itself is wrong: then {"do":"add|change|drop","id":"P9","ask":"","ask_en":"","why":""}, at most one. "ask" in Vietnamese, plain and short for a person who decides, and "ask_en" the same in English for the Workers that search: each limit, number and name is in both. "ask" has ${ASK.least} to ${ASK.most} characters and "ask_en" ${ASK.least} to ${ASK.english}: a longer one is left out. "why" in Vietnamese.`,
     context: `${DATA}
 
 Today is ${today}.
@@ -371,18 +373,19 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
   }
   for (const { point } of given.round) if (point) state.tries[point] = triesOf(state, point) + 1
 
-  let secret = 0
+  /** The amendment, where it holds what is private or is too long. */
+  let left = 0
   const [amend] = got.amend ?? []
   if (amend) {
     const mine = amend.do === 'change' ? pointOf(amend.id) : undefined
     const [ask, english, why] = [amend.ask, amend.ask_en, amend.why].map((one) => line(said(one))) as [string, string, string]
     // The judge reads the English one where there is one. To say it again changes nothing.
     const isSaid = mine !== undefined && [mine.ask, mine.ask_en].some((one) => line(said(one)) === (english || ask))
-    const isLong = (one: string) => [...one].length > 10 && [...one].length < 300
+    const [long, longEnglish] = [[...ask].length, [...english].length]
     // One without the English text is taken as it is, in either language.
-    const isPair = !english || (isLong(english) && isVietnamese(ask))
-    if (!isSaid && (amend.do === 'add' || amend.do === 'change') && isLong(ask) && isPair && why) {
-      if (isPrivate(`${ask}\n${english}\n${why}`)) secret++
+    const isPair = !english || (longEnglish >= ASK.least && isVietnamese(ask))
+    if (!isSaid && (amend.do === 'add' || amend.do === 'change') && long >= ASK.least && isPair && why) {
+      if (long > ASK.most || longEnglish > ASK.english || isPrivate(`${ask}\n${english}\n${why}`)) left++
       else {
         // Also past a point that is gone: its Questions would count for the new one.
         const ids = new Set([...outline.points.map((one) => one.id), ...given.asked.map(({ point }) => point ?? '')])
@@ -456,7 +459,7 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     round: {
       dropped,
       proposals,
-      refused: next.length - chosen.length + secret,
+      refused: next.length - chosen.length + left,
       measure: asksOf(got.measure),
       outside: asksOf(got.outside),
     },
