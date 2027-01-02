@@ -317,7 +317,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'You cannot',
     "Merging and releasing are done on the Host's machine",
     "a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader's statement, not the Check Verdict; it decides no merge",
-    'exactly the same request again',
+    'send exactly the same request again, key included: it returns the same Work.',
     'Before the first Work, read the skill named system, with skill_read where you lack it',
     'lastAt is before host.servingSince',
     'and not as repaired, which status cannot know',
@@ -548,11 +548,20 @@ test('after current moved, an open session gives the skills of that release, als
 
   lay(home, 'two', LATER)
   change('two', 'Two.\n')
+  // Of two calls at the same time, the later one has the skills only once the session took those of the first.
+  const extension = file('two', 'packages/mcp/src/extension.ts')
+  const load = 'export async function loadSkills(): Promise<Skills> {\n'
+  const text = readFileSync(extension, 'utf8')
+  assert.ok(text.includes(load))
+  const slower = `let loads = 0\n${load}  if (loads++ > 0) await new Promise((done) => setTimeout(done, 300))\n  process.stderr.write('loaded\\n')\n`
+  writeFileSync(extension, text.replace(load, slower))
   move(home, 'two')
   await Promise.all([c.call('work_list', {}), c.call('work_list', {})])
+  await until(() => c.errors() === 'loaded\nloaded\n', 'both calls have the skills', 20_000)
   await until(() => told() > 0, 'the notice of the skills', 20_000)
   const two = { ...own, system: `${own.system}Two.\n` }
   assert.deepEqual(await skillsOf(c), two)
+  assert.equal(notices(c), 1, 'one notice of the tools')
   await modern.call('work_list', {})
   await until(async () => (await skillsOf(modern)).system === two.system, 'a session of 2026-07-28 has the skills', 20_000)
 
@@ -573,7 +582,7 @@ test('after current moved, an open session gives the skills of that release, als
     assert.deepEqual(await skillsOf(c), two, release)
     assert.equal(c.errors().match(/^mcp: this session keeps its skills, /gm)?.length, at + 1, c.errors())
   }
-  assert.equal(c.errors().trimEnd().split('\n').length, 2, c.errors())
+  assert.equal(c.errors().replaceAll('loaded\n', '').trimEnd().split('\n').length, 2, c.errors())
   assert.equal(told(), 1)
 
   move(home, 'one')

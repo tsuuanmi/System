@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
 import { promisify } from 'node:util'
@@ -565,7 +565,8 @@ test('a device of either mode gets each common skill over HTTP from the Skills e
   const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit')])
   write()
   await serve()
-  writeFileSync(join(home, '.credentials.yaml'), 'an invented login', { mode: 0o600 })
+  const login = join(home, '.credentials.yaml')
+  writeFileSync(login, 'an invented login', { mode: 0o600 })
   const { url } = await address(0)
   const repository = resolve(import.meta.dirname, '..', '..', '..')
   const common = {
@@ -600,9 +601,9 @@ test('a device of either mode gets each common skill over HTTP from the Skills e
     assert.equal(pages.length, 4)
     const page = 'docs/operations/write-a-task.md'
     assert.equal((await read({ page })).structuredContent.pages[0].text, readFileSync(join(repository, page), 'utf8'))
-    for (const outside of [join(home, '.credentials.yaml'), '.credentials.yaml', `docs/../../${home}/.credentials.yaml`]) {
+    for (const outside of [`docs/../${relative(repository, login)}`, login, '.credentials.yaml']) {
       const refused = await read({ page: outside })
-      assert.equal(refused.isError, true)
+      assert.equal(refused.isError, true, `${outside}: ${refused.content[0].text}`)
       assert.match(refused.content[0].text, /^refused: page: give the name of a common skill/)
     }
   }

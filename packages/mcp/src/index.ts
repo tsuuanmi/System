@@ -104,7 +104,7 @@ const submitText = (
 You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Before the first Work, read the skill named system, with skill_read where you lack it.
-Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id, also a mistyped one, adds the item: see itemAdded in the receipt. Give a key of your own, such as <item>/<n>, and another if it is taken. After a lost or late answer send exactly the same request again, key included.
+Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id, also a mistyped one, adds the item: see itemAdded in the receipt. Give a key of your own, such as <item>/<n>, and another if it is taken. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
 Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.
 A repository is an absolute path on the Host's machine, as work_list shows; the Worker starts from ref there and sees no file of this device.
 
