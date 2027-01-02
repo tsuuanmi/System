@@ -1,5 +1,5 @@
 ---
-summary: What waits on Home, how Goals orders research and tasks, and what Operations shows from which files
+summary: What waits on Home, how Goals orders research and tasks, and what Operations says is off
 covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/goals.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
@@ -25,6 +25,7 @@ What runs is on [Goals](#goals). Home has one row for each thing that waits for 
 - "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
 - **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on research were not read stands by itself above the list ([what that means](answer-research.md)).
 - An address that begins with `https://` is a link, but not one that was cut.
+- What is wrong with the Host is not said there, but on [Operations](#operations).
 
 ### Accounts
 
@@ -62,10 +63,31 @@ What Goals shows of research comes from files in `projects/<project>/research/` 
 
 ## Operations
 
+The page says in one sentence how many things are off. Below it stand two lists, and beside them, or as a page of its own in one column, what was chosen. With nothing chosen that is the first thing that is off, else **Running now**.
+
+**Look at** has one row for each thing that is off. With a Project chosen it has those of that Project, of the Host, and of a Schedule whose Project is not known:
+
+| Row | When | It opens |
+| --- | --- | --- |
+| A limit, "$4.10 of $3" | Its value is past the limit | Value, limit, last days, what is counted and the task that mends it |
+| "Measurement of" a product | The latest one failed, or is over an hour late. Without a time for the next: the numbers are over 26 hours old | The product |
+| A problem of the Host | The Host is not ready, or `status` names a problem, such as a row that is not mounted | Its whole text |
+| A Schedule | Its last run failed, or the Host tells of a trouble. Not while it is paused | What is wrong, when it asks next, and its Topics |
+
+**Runs well** has four rows:
+
+| Row | Its fact | It opens |
+| --- | --- | --- |
+| **Running now** | The tasks and questions that run | The same, each with a way to its page |
+| **Limits** | How many are kept | Each product |
+| **Accounts** | How many can take work now | The quota, on [Home](#accounts) |
+| **Schedules** | When the next one asks | The questions of research: those asked now and those to come, by day |
+
+- **"Not all is known."** stands in the sentence, and "All is well." does not, where something may be off that was not read: no product, a limit without a value, a file that was left out, the Schedules, the settings or the Accounts, or where the view is over ten minutes old or a newer one could not be read.
+- A fact of which nothing was read is "Not known". "+" stands where there may be more, such as "2 of 2+ kept" while a file is left out. The old numbers of a product whose measurement failed or is late count as not known, unless they miss their limit.
+
+### A product
+
 A product has its limits, those that are missed first, and beside them, or below where there is no room, its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
 
-A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and the page says why.
-
-### Schedule
-
-A row below the products leads to the questions of research: those asked now and those to come, by day. Its number is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and **Limits** says why.

@@ -129,13 +129,6 @@ const byTopic = (L, h, part, row) =>
     })
     .join('')
 
-// How many are asked now, else how many are to come, "+" where there may be more.
-const asksSay = (L) => {
-  const now = asksNow(L).length,
-    next = asksNext(L).length
-  return now ? `${now}${unheard() ? '+' : ''} now` : next || !unsure() ? `${next}${unsure() ? '+' : ''} to come` : ''
-}
-
-// The calendar: the questions of the Topics that are shown.
+// The calendar: the questions of the Topics that are shown. What the Host says of an edit of the settings is a row of Operations.
 const shownTopics = () => forest().flatMap(([project, L]) => (mine({ project }) ? L : [])),
-  calendar = (h) => said() + questions(shownTopics(), h) + untold()
+  calendar = (h) => bad(D.settings?.failed) + questions(shownTopics(), h) + untold()

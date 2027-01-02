@@ -20,8 +20,9 @@ const S = {
   answered: new Map(),
   rows: new Map(),
   top: 0,
-  // The goal that stands beside the list by itself, by its row.
+  // The goal, and the thing that is off, that stand beside the list by themselves, by their rows.
   goal: '',
+  off: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,

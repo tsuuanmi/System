@@ -543,10 +543,10 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
     // A view that is old or whose newer one could not be read may miss one.
     [() => {}, '# Not known what waits == What waits for you', {}, { at: '2026-01-15T06:00:00.000Z' }],
     [() => {}, '# Not known what waits == What waits for you', {}, { error: 'the Host is gone' }],
-    // What is wrong with the Host stands above what waits, once.
+    // What is wrong with the Host stands on Operations.
     [
       (answer) => (Object.assign(answer.host, { ready: false, notMounted: { items: ['<b>ui'], omitted: 0 }, sandbox: { codex: 'off' } }), asked(answer)),
-      '# 1 thing for you == What waits for you ! The Host is not ready. ! Not mounted: <b>ui ! The sandbox of codex is off [shop] Say when? Question',
+      '# 1 thing for you == What waits for you [shop] Say when? Question',
     ],
   ] as [(answer: any) => void, string, Partial<Answers>?, object?][])
     for (const width of [402, 1320]) {
@@ -809,8 +809,8 @@ test('Goals says every topic, question, answer and insight in its place, and why
       true,
       `
       Operations
-      # Schedule
-      == Schedule
+      # Schedules
+      == Schedules
       ## Being asked now
       ### [shop] Retries <i>
       08:40 How long do shops wait?
@@ -3367,11 +3367,15 @@ test('what could not be read reads "not known", never none and never 0, with why
       '#operations?schedule',
       `
       # Operations
-      == Products
-      What is measured is not known: this page does not read it.
-      > Schedule
-      == Schedule
-      ## Schedule
+      == How it runs
+      Not all is known.
+      ## Runs well
+      Running now 1 task, questions not known
+      Limits Not known
+      Accounts Not known
+      > Schedules Not known
+      == Schedules
+      ## Schedules
       ### Being asked now
       Not known.
       Which questions come is not known.
@@ -3416,14 +3420,20 @@ test('what could not be read reads "not known", never none and never 0, with why
   const problem = 'an edit of the settings was refused: Schedule often: <why>'
   // Each with what the list says, then what the opened page says and what it does not.
   for (const [change, row, hash, says, never] of [
-    [() => {}, 'Schedule 2 now', asks, 'often: 5 more questions not read.'],
-    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Schedule 2 now', asks, 'Which others come is not known.'],
-    [(view) => view.settings.turns.shift(), 'Schedule 2 now', asks, 'often: Its questions are not known.'],
-    [(view) => (view.settings = { failed: 'no YAML', entries: [], turns: [] }), 'Schedule 2 now', asks, 'Which questions come is not known.', 'No question'],
-    [untold, 'Schedule 2 now', asks, 'often: Next time not known', '09:30'],
-    [untold, 'Schedule 2 now', '#goals', 'The schedules are not known.', 'Not read by the Host yet'],
+    [() => {}, 'Running now 1 task, 2 questions', asks, 'often: 5 more questions not read.'],
+    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Running now 1 task, 2 questions', asks, 'Which others come is not known.'],
+    [(view) => view.settings.turns.shift(), 'Running now 1 task, 2 questions', asks, 'often: Its questions are not known.'],
+    [
+      (view) => (view.settings = { failed: 'no YAML', entries: [], turns: [] }),
+      'Running now 1 task, 2 questions',
+      asks,
+      'Which questions come is not known.',
+      'No question',
+    ],
+    [untold, 'Running now 1 task, 2 questions', asks, 'often: Next time not known', '09:30'],
+    [untold, 'Running now 1 task, 2 questions', '#goals', 'The schedules are not known.', 'Not read by the Host yet'],
     // Every running Work is known, so older answers that were not read hide nothing that is asked now, but a running research does.
-    [older, 'Schedule 5+ to come', asks, 'Being asked now None at this moment.', 'now Not known'],
+    [older, 'Running now 1 task Limits', asks, 'Being asked now None at this moment.', 'now Not known'],
     [
       (view) => (
         older(view),
@@ -3431,15 +3441,26 @@ test('what could not be read reads "not known", never none and never 0, with why
         (view.settings.turns = [view.settings.turns[2]]),
         (view.schedules = [view.schedules[1]])
       ),
-      'Schedule 2 to come',
+      'Running now 1 task Limits',
       asks,
       'None at this moment.',
     ],
-    [(view) => (older(view), (view.settings.turns[0] = { name: 'often', failed: 'EACCES' })), 'Schedule 2+ to come', asks, 'Which others come is not known.'],
-    [(view) => (older(view), runs(view)), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => (older(view), (view.runningLeft = 1)), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => ((view.results = []), view.unknown.push('research.list: gone')), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => (runs(view), (view.resultsMore = true)), 'Schedule 2+ now', '#goals', 'Older answers of research are not read.'],
+    [
+      (view) => (older(view), (view.settings.turns[0] = { name: 'often', failed: 'EACCES' })),
+      'Running now 1 task Limits',
+      asks,
+      'Which others come is not known.',
+    ],
+    [(view) => (older(view), runs(view)), 'Running now 1 task, questions not known', asks, 'Being asked now Not known.', 'None at'],
+    [(view) => (older(view), (view.runningLeft = 1)), 'Running now 1+ tasks, questions not known', asks, 'Being asked now Not known.', 'None at'],
+    [
+      (view) => ((view.results = []), view.unknown.push('research.list: gone')),
+      'Running now 1 task, questions not known',
+      asks,
+      'Being asked now Not known.',
+      'None at',
+    ],
+    [(view) => (runs(view), (view.resultsMore = true)), 'Running now 1 task, 2+ questions', '#goals', 'Older answers of research are not read.'],
     [(view) => (view.resultsMore = true), 'Older answers of research are not read.', topicAt('shop', ''), 'Older answers of research are not read.'],
     [(view) => delete view.learning, 'The goals are not known: this page does not read them.', retries, 'The report is not known.', 'No report'],
     // The report and the insights of a topic whose file was left out, which has a sign in its row in place of that line in the list.
@@ -3450,7 +3471,13 @@ test('what could not be read reads "not known", never none and never 0, with why
     [left({ more }), '2 files of shop/learning are not read.', retries, 'Learned Not known.', 'No report'],
     [left({ refused: [{ ...bad, project: 'library' }] }), 'library/retries.yml is left out', retries, 'No report yet.', 'Learned Not known'],
     [left({ refused: [{ ...bad, file: 'gone.yml' }] }), 'shop/gone.yml is left out', retries, 'No report yet.', 'Learned Not known'],
-    [(view) => ((view.settings.failed = 'no YAML'), (view.host.problems = [problem])), `no YAML ${problem}`, asks, 'Schedule'],
+    [
+      (view) => ((view.settings.failed = 'no YAML'), (view.host.problems = [problem])),
+      `no YAML ${problem}`,
+      asks,
+      'Schedules no YAML Being asked now',
+      `${problem} Being`,
+    ],
   ] as [(view: any) => void, string, string, string, string?][]) {
     const at = await page(researched(change))
     const list = `${text(at('#goals'))} ${text(at('#operations'))}`
@@ -7035,7 +7062,7 @@ test('an address of the pages Tasks and Research leads to the same thing on the 
       ['#research?direction=shop/orders', '#goals?direction=shop/orders', /Fewer <i>lost orders .*approved 31 Dec 2025 Lose no order <b>\./],
       ['#research?other=shop', '#goals?other=shop', /Without a goal shop Research .*Formats/],
       ['#research?new', '#goals?new', /^Goals Open /],
-      ['#research?questions', '#operations?schedule', /^Operations .*Schedule .*Being asked now /],
+      ['#research?questions', '#operations?schedule', /^Operations .*Schedules .*Being asked now /],
       ['#tasks?task=shop/gone-away', '#goals?task=shop/gone-away', /^Goals Open /],
       ['#tasks?task=%/x', '#goals?task=%/x', /^Goals Open /],
       ['#research?topic=shop/gone-away', '#goals?topic=shop/gone-away', /^Goals Open /],

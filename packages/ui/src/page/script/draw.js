@@ -56,7 +56,8 @@ const draw = () => {
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // What is a page of its own on a phone names its Project itself.
-  const one = !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: productAt() })
+  const one =
+    !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: operationAt()?.project })
   $('pj').innerHTML = one?.x || one?.task ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])

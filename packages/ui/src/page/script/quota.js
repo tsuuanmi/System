@@ -127,7 +127,7 @@ const quota = (at) => {
         .filter((one) => !told.includes(one))
         .map((one) => column([one]))
         .join('')
-  return `<div class="qh"><h2>Accounts</h2><span class="d">Release ${e(D.host.release)}</span></div>${
+  return `<div class="qh"><h2 id="accounts" tabindex="-1">Accounts</h2><span class="d">Release ${e(D.host.release)}</span></div>${
     D.accountsUnknown ? none('The quota is not known.') : columns ? `<div class="qs">${columns}</div>` : none('No account is ready.')
   }`
 }

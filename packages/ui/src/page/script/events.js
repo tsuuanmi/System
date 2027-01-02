@@ -90,7 +90,7 @@ const again0 = (page) => {
   const to = S.left[page]
   if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
   const { x, task } = openIn(places(), to)
-  if (to === ASKS || productAt(to) || x || task) history.replaceState(history.state, '', to)
+  if (operationAt(to) || x || task) history.replaceState(history.state, '', to)
 }
 
 // The row that leads to what was left, on the way back to `now`: in "For you" the result that was pressed while it still waits.
@@ -101,6 +101,9 @@ const rowOf = ({ t, task, x }, now) => {
   if (t) return t.results.some((r) => standsForYou(r) && 'from-' + resultKey(r) === came) ? came : 'topic-' + t.key
   if (task) return taskId({ project: task[0], id: task[1] })
 }
+
+// Whether the focus is on a row of the list that stands beside what was chosen.
+const onList = () => /^(direction-|other-|unknown-|off-|well-|schedule$)/.test(document.activeElement?.id)
 
 addEventListener('hashchange', () => {
   renewed()
@@ -126,16 +129,17 @@ addEventListener('hashchange', () => {
     scrollTo(0, list ? S.top : 0)
     return focusOn((list && left && $(left)) || $('view').querySelector('h1'))
   }
-  if (D?.at && last === ASKS && at(from) === 'goals') want = came
+  if (D?.at && [ASKS, RUNS].includes(last) && at(from) === 'goals') want = came
   else if (same && at(last) === 'operations') {
-    const left = productAt(from)
-    if (!productAt() && last !== ASKS) want = from === ASKS ? 'schedule' : left && 'product-' + left.key
+    const product = productAt(from)
+    if (!operationAt()) want = operationAt(from)?.id
+    else if (last === LIMITS && product && !onList()) want = 'product-' + product.key
   } else if (same && at(last) === 'goals') {
     const L = places()
     want = rowOf(openIn(L, from), openIn(L)) ?? want
   }
   if (same && wide() && !openIn(places()).t && !openIn(places(), from).t) {
-    if (!/^(direction-|other-|unknown-|product-|schedule$)/.test(document.activeElement?.id)) want ??= 'mid'
+    if (!onList()) want ??= 'mid'
     return draw()
   }
   const part = want

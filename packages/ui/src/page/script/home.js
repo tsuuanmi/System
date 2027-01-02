@@ -23,7 +23,7 @@ const waits = (L) => {
 let agedAs = false
 const late = () => clock() - new Date(D.at) > 6e5
 
-// What is wrong with the Host, and what was not read, where that may hide something that waits.
+// What was not read, where that may hide something that waits. What is wrong with the Host stands on Operations.
 const wrong = () => {
   const L = [
     ...D.unknown.map(line0),
@@ -33,8 +33,6 @@ const wrong = () => {
     answersUnread() && 'Some directions or results of research were not read',
   ].filter(Boolean)
   return (
-    (D.host.ready ? '' : bad('The Host is not ready.')) +
-    D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
     (pressUnread() ? bad('Some of your answers on research were not read, and stand here as not given.') : '') +
     (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
   )
