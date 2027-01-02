@@ -15,6 +15,7 @@ import { connect as client } from '../../mcp/tests/support/client.ts'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { placeOf, submitFor } from '../src/items.ts'
+import { seenBy } from '../src/tasks.ts'
 import { listed, memoryTasks } from './fixtures/tasks.ts'
 import { launcher, serveHost } from './support/process.ts'
 
@@ -299,7 +300,8 @@ test('an item names the goal it is for, a direction of its own Project or of ano
       await assert.rejects(ask(name, { ...params, goal }), refusal(code, why), `${name} ${goal}`)
   }
   for (const goal of ['shop/nowhere', 'garden/orders', 'unknown/orders', 'shop/..']) await refused(goal, 'not_found', none)
-  for (const goal of ['orders', '/orders', 'shop/', 'shop/a/b', '../shop/orders', 'shop/orders\n']) await refused(goal, 'invalid_params', /at goal/)
+  for (const goal of ['orders', '/orders', 'shop/', 'shop/a/b', '../shop/orders', 'shop/orders\n'])
+    await refused(goal, 'invalid_params', /<project>\/<direction>.*direction\.list.*at goal/s)
   await refused('shop/broken', 'refused', unread('research/directions/broken\\.yml'))
   // The whole directory, and no directory of a Project at all.
   const aside = join(home, 'aside')
@@ -510,6 +512,15 @@ test('an item that another client adds while a Work is submitted for it is the i
   // Its write is under way, so the submission does not find it yet.
   const [, taken] = await Promise.all([tasks.add({ project: 'shop', id: 'x', title: 'Theirs', when: 'now' }), take()])
   assert.deepEqual(taken, { item: 'x' })
+})
+
+test('an empty goal from a device leaves one that it is not told of, also when that is set at the same moment', async () => {
+  const tasks = memoryTasks()
+  const item = { project: 'shop', id: 'x' }
+  await tasks.add({ ...item, title: 'T', when: 'now' })
+  // The first write is under way when the device asks.
+  await Promise.all([tasks.change({ ...item, goal: 'garden/aim' }), seenBy(tasks, ['shop']).change({ ...item, goal: '' }, MACHINE)])
+  assert.equal(tasks.lists().get('shop')![0]!.goal, 'garden/aim')
 })
 
 test('a workspace whose name the operations of the list refuse gets no item, and the refusal says how to name it', () => {

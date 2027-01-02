@@ -398,7 +398,7 @@ export const todoFields = {
   /** A direction of a Project, as `direction.list` names both. */
   goal: z
     .string()
-    .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*\/[^/\r\n]+$/, 'not <project>/<direction>')
+    .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*\/[^/\r\n]+$/, 'not <project>/<direction>, as direction.list, on the machine of the Host, names both')
     .optional(),
   waits_for: slug.optional(),
   waits_until: z.iso.date().optional(),

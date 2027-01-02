@@ -475,6 +475,16 @@ test('a device is given a goal only of the Projects of its entry, in each operat
     (await to('todo.history', { project: 'orchard', id: 'o' })).structuredContent.changes.map(({ at: _at, machine: _machine, ...one }: any) => one)
   const added = [{ set: rest, after: 'g' }, { set: { note: 'laptop' } }, { set: { note: 'watch' } }]
   assert.deepEqual(await changes(), added)
+  // Of its own Project one that is not there, or could not be read, is refused as for a client of the Host, and changes nothing.
+  for (const [goal, why] of [
+    ['garden/nowhere', /^not_found: goal: .*no direction nowhere.*direction\.list/],
+    ['garden/broken', /^refused: goal: .*not known: research\/directions\/broken\.yml/],
+  ] as const) {
+    assert.match(await refused(goal), why)
+    assert.match(await refused(goal, 'todo.add', { id: 'new', ...rest }), why)
+  }
+  const { items } = await own('todo.list', { project: 'orchard' })
+  assert.deepEqual([await changes(), items.map(({ id }: { id: string }) => id)], [added, ['g', 'o']])
   // Of its own Project it sets one, which is then replaced by one that it does not see and, with a move, by another; set again, it is told anew once the item was removed.
   assert.equal((await to('todo.change', { project: 'orchard', id: 'o', goal: GARDEN_AIM })).structuredContent.item.goal, GARDEN_AIM)
   await own('todo.change', { project: 'orchard', id: 'o', goal: ORCHARD_AIM })

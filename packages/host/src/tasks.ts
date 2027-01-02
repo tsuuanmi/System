@@ -59,8 +59,8 @@ export interface Tasks {
   history(params: Params<'todo.history'>, given?: readonly string[]): Result<'todo.history'>
   /** `machine` is the other machine that asks, for this and for `change`. */
   add(params: Params<'todo.add'>, machine?: string): Promise<Item>
-  /** The item as it is then, or as it was when it was removed. What changes nothing is not kept. */
-  change(params: Params<'todo.change'>, machine?: string): Promise<{ item: Item; removed?: true }>
+  /** The item as it is then, or as it was when it was removed. What changes nothing is not kept. An empty goal takes away none that a device which is given the Projects `given` is not told of. */
+  change(params: Params<'todo.change'>, machine?: string, given?: readonly string[]): Promise<{ item: Item; removed?: true }>
   /** `over` is the `askedAt` of a question that its pull requests ended, and `ended` says that those of the new one did. */
   ask(params: Params<'todo.ask'>, known: { over?: string | undefined; ended: boolean }): Promise<Item>
   answer(params: Params<'todo.answer'>, over?: string): Promise<Item>
@@ -139,14 +139,7 @@ export function seenBy(tasks: Tasks, given: readonly string[]): Tasks {
     lists: () => new Map([...tasks.lists()].map(([project, items]) => [project, items.map((item) => bare(project, item))])),
     history: (params) => tasks.history(params, given),
     change: async (params, machine) => {
-      const { goal, ...others } = params
-      const item = tasks
-        .lists()
-        .get(params.project)
-        ?.find(({ id }) => id === params.id)
-      // An empty value takes away no goal that the device was not told of.
-      const keeps = goal === '' && item?.goal !== undefined && !isGiven(item.goal, given)
-      const changed = await tasks.change(keeps ? others : params, machine)
+      const changed = await tasks.change(params, machine, given)
       return { ...changed, item: bare(params.project, changed.item) }
     },
   }
@@ -253,13 +246,14 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         requireEnd(project, list, id, set.waits_for)
         return foldOf(await keep(project, id, { set, place: placed(list, n) }, machine))!.item
       }),
-    change: ({ project, id, before, after, remove, ...fields }, machine) =>
+    change: ({ project, id, before, after, remove, ...fields }, machine, given) =>
       inTurn(async () => {
         const { list, at, item } = itemIn(project, id)
         if (remove) {
           await keep(project, id, { removed: true }, machine)
           return { item, removed: true as const }
         }
+        if (given && fields.goal === '' && item.goal !== undefined && !isGiven(item.goal, given)) fields.goal = undefined
         const set = Object.fromEntries(
           Object.entries(present(fields)).filter(([key, value]) => !isDeepStrictEqual(isEmpty(value) ? undefined : value, item[key as keyof Item])),
         )
