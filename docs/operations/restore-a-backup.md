@@ -58,7 +58,7 @@ On a new machine, first [install the Host](install.md), with the repositories at
 
 ## 3. Sign in again
 
-[Sign in](add-an-account.md) every Account of the settings whose login is not in the home. On a new machine also sign in `gh`, and the CLI of a Worker that runs on your own login.
+[Sign in](add-an-account.md) every Account of the settings whose login is not in the home. On a new machine also sign in `gh`.
 
 ## 4. Before the first start
 

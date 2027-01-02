@@ -1,12 +1,22 @@
 /** For the tests of the Claude Code Worker: runs answered in the test's own process. */
 import { readFileSync } from 'node:fs'
 import { once } from 'node:events'
+import type { TestContext } from 'node:test'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 // @ts-expect-error The stand-in is no TypeScript: it is a part of the program `fake-claude.mjs`.
 import { claude } from '../fixtures/claude-answers.mjs'
-import { fakeClaude } from './index.ts'
+import type { Worker } from '@system/work'
+import { claudeCodeWorkers, type ClaudeCodeConfig } from '../../src/claude-code.ts'
+import { fakeClaude, scratch } from './index.ts'
 
 type Spec = Parameters<SubprocessRuntime['spawn']>[0]
+
+/** A stand-in login for a test that is about something else: an Account with a directory of its own, and the service that holds its token. */
+export const standInAccount = (t: TestContext) => ({ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: scratch(t) })
+export const standInCredentials = { resolve: async () => ({ value: 'made-up-token' }) }
+/** The Worker of a row that runs the stand-in CLI on that Account, or what `config` says instead. */
+export const workerOn = (t: TestContext, subprocess: SubprocessRuntime, config: ClaudeCodeConfig): Worker =>
+  claudeCodeWorkers({ command: fakeClaude, accounts: [standInAccount(t)], ...config }, { subprocess, credentials: standInCredentials })[0]!
 
 /** Shorter than the limit of a test: while a command of an answered run holds this thread, neither that limit nor an abort can come. */
 const COMMAND_MS = 120_000

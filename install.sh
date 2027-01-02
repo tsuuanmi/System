@@ -484,11 +484,10 @@ list_what_is_left() {
   [[ $zone != /* ]] || zone=''
   [[ -z $LINGER_OFF ]] || printf '\nThe Host stops when you log out until this has been run: sudo loginctl enable-linger %s\n' "$LINGER_OFF"
   printf '\nThe Host is serving. What is left for you:\n'
-  if PATH=$GIVEN_PATH command -v claude >/dev/null; then printf -- '- Sign in to Claude Code, if you have not: claude\n'
-  else printf -- '- Install Claude Code (https://code.claude.com/docs/en/setup) and sign in: claude\n'; fi
+  PATH=$GIVEN_PATH command -v claude >/dev/null || printf -- '- Install Claude Code (https://code.claude.com/docs/en/setup)\n'
   if PATH=$GIVEN_PATH command -v gh >/dev/null; then printf -- '- Sign in to GitHub, if you have not: gh auth login\n'
   else printf -- '- Install gh (https://cli.github.com) and sign in: gh auth login\n'; fi
-  printf '%s\n' "- Add Accounts: $GUIDE/add-an-account.md"
+  printf '%s\n' "- Add an Account, without which neither Claude Code nor Codex runs: $GUIDE/add-an-account.md"
   printf '%s\n' "- Approve your first workspace: $GUIDE/add-a-project.md"
   printf '%s\n' "- Connect a Coordinator: $GUIDE/connect-a-coordinator.md"
   printf '%s\n' "- Back up every day: $GUIDE/back-up.md"

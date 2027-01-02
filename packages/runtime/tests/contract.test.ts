@@ -8,9 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { antigravityWorkers, type Deps } from '../src/antigravity.ts'
-import { claudeCodeWorkers } from '../src/claude-code.ts'
+import { claudeCodeWorkers, type Deps as ClaudeDeps } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { gitMounts } from '../src/index.ts'
+import { standInAccount, standInCredentials, workerOn } from './support/claude.ts'
 import {
   agyHome,
   agyModeOf,
@@ -54,9 +55,9 @@ const codexPlan: Plan = (answer, step, pids) =>
 
 const rows = {
   'claude-code': {
-    workers: claudeCodeWorkers,
+    workers: (config: unknown, deps: ClaudeDeps) => claudeCodeWorkers(config, { ...deps, credentials: standInCredentials }),
     plan: claudePlan,
-    config: async (_t: TestContext, _answer: Answer, root: string) => ({ command: fakeClaude, root }),
+    config: async (t: TestContext, _answer: Answer, root: string) => ({ command: fakeClaude, root, accounts: [standInAccount(t)] }),
   },
   codex: {
     workers: codexWorkers,
@@ -239,8 +240,8 @@ test('a question for a version that does not end is ended after its limit', asyn
   const watch = watched(subprocess)
   const cli = join(scratch(t), 'cli')
   writeFileSync(cli, `#!/bin/sh\n[ "$1" = --version ] && exec sleep 300\nexec '${fakeClaude}' "$@"\n`, { mode: 0o755 })
-  const [worker] = claudeCodeWorkers({ command: cli, root: scratch(t) }, { subprocess: watch.subprocess })
-  const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1`, instructions: 'FAKE {"mode":"edit"}' }))
+  const worker = workerOn(t, watch.subprocess, { command: cli, root: scratch(t) })
+  const result = await worker.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1`, instructions: 'FAKE {"mode":"edit"}' }))
   assert.equal(result.status, 'succeeded', result.reason)
   assert.deepEqual(
     watch.asked.map(({ keeps }) => keeps),

@@ -1,6 +1,7 @@
 /**
- * The Workers against the real CLIs and their sandboxes. The run of `claude` costs a few cents and needs the operator's login,
- * so it runs only when asked: `SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts`. The sandbox of
+ * The Workers against the real CLIs and their sandboxes. The run of `claude` costs a few cents and needs a login, the token of
+ * `claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN, so it runs only when asked:
+ * `SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts`. The sandbox of
  * `codex` needs no real login and no model, so it runs wherever that CLI is installed.
  */
 import assert from 'node:assert/strict'
@@ -12,6 +13,7 @@ import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { gitMounts, workerEnv } from '../src/index.ts'
 import { inNamespace } from '@system/work/processes'
+import { standInAccount } from './support/claude.ts'
 import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', {
@@ -31,7 +33,12 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'tests')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: shortRoot(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
+  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN
+  assert.ok(token, 'CLAUDE_CODE_OAUTH_TOKEN holds the token of the Account')
+  const worker = claudeCodeWorkers(
+    { sandbox: true, model: 'haiku', root: shortRoot(t), denyRead: [denied], timeoutMinutes: 5, accounts: [standInAccount(t)] },
+    { subprocess, credentials: { resolve: async () => ({ value: token }) } },
+  )[0]!
   const request = await makeRequest(repo, {
     instructions: [
       'Do these in order and report each outcome in the reason of your final result:',
