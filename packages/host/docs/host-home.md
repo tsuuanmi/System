@@ -8,6 +8,33 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 
 **Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md). A backup holds [a few of these](backup.md) alone.
 
+Put whatever else you add into the folder of its kind, not beside the folders: a program into `bin/`, say, or a copy to keep into `backups/` under a name of your own. A folder that a client's permissions name by its path moves only together with that permission.
+
+```text
+~/.system/
+│   settings and notes, which people write
+├── cordis.patch.yml, projects/<name>/
+│   logins
+├── .credentials.yaml, accounts/, mcp/
+│   what the Host and its programs keep
+├── state.sqlite, -wal, -shm
+├── attachments/, schedules/<name>.json
+├── elsewhere/, namespaces/, worker/
+├── health-check.json, merge-answers.json
+├── host.sock, system-trial-*/
+│   the dashboard's files
+├── ui/
+│   └── names.json, logins.json, schedules-aside.yml, approvals.*
+│   one install
+├── source/             the clone that releases are made from
+├── releases/<commit>/  each release, a worktree of source/
+├── current             a link to the release that a start runs
+├── bin/system          the launcher, which runs current
+├── node/v<version>/    the Node of an install by install.sh
+│   backups
+└── backups/
+```
+
 | Entry | May it go |
 | --- | --- |
 | `cordis.patch.yml`, yours; [`schedule.change`](../../api/docs/schedules.md) writes its Schedules | No: every [setting](settings.md) |
