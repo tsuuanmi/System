@@ -24,8 +24,8 @@ import type { z } from 'zod'
 import { skillsExtension, type Skills } from './extension.ts'
 import { resultOf, waits } from './wait.ts'
 
-/** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
-export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
+/** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. `timeoutMs` is how long to wait for the answer, where the operation bounds it. */
+export type CallHost = (name: OperationName, params: unknown, timeoutMs?: number) => Promise<unknown>
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
 const reading = `In a Work, candidate is the Worker’s commit, on integration.branch; check.verdict is the Check Verdict for that commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is no verified result; integration "blocked" means the Check failed.

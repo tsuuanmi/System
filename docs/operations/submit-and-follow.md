@@ -43,8 +43,8 @@ Through MCP, call `work_wait` with `{ "work": "<id>" }`:
 
 | The client | The wait |
 | --- | --- |
-| Declares the [Tasks extension](../../packages/mcp/docs/connect-a-client.md#wait-for-a-work) | The answer is a task while the Work runs. Go on with other things: the client asks for its state and gets the outcome when the Work ends |
-| Does not | With a `limit` in seconds, one call waits until the Work ends or the limit is over, also over a restart of the Host. Without one it waits at most 20 seconds. While the status is `running`, call again |
+| Declares the [Tasks extension](../../packages/mcp/docs/connect-a-client.md#wait-for-a-work) | The answer is a task while the Work runs. Go on with other things: the client asks for its state and gets the outcome when the Work ends, also when the Host started anew meanwhile |
+| Does not | With a `limit` in seconds, one call waits until the Work ends or the limit is over. On stdio it goes on over a restart of the Host. Over HTTP the restart breaks the call off without an answer: call again once the Host is back. Without one it waits at most 20 seconds. While the status is `running`, call again |
 
 **Stopping the wait never stops the Work**, whether you cancel the task, end the command or close the session: only [a cancel](#cancel-a-work) does. After a lost wait ask with `work_show`; do not submit again.
 

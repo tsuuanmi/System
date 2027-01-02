@@ -9,6 +9,8 @@ import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { until } from '../../host/tests/support/wait.ts'
+import type { ServerContext } from '@modelcontextprotocol/server'
+import { waits } from '../src/wait.ts'
 import { connect, ENTRY, post, type Client } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
@@ -659,12 +661,15 @@ async function workSite(t: TestContext, slow = 50) {
   const state = {
     end: undefined as { status: string; reason?: string } | undefined,
     refusal: undefined as ApiError | undefined,
+    /** What gets no answer: every question, or only one that waits, so that the wait has begun. */
+    hangs: undefined as 'all' | 'waits' | undefined,
     waiting: 'the Worker codex/1 on step implement',
   }
   const start = () =>
     serve(socketPath(home), async (name, params: any, _signal, machine) => {
       reached.push({ name, params, ...(machine === undefined ? {} : { machine }) })
       if (state.refusal) throw state.refusal
+      if (state.hangs === 'all' || (state.hangs === 'waits' && params.limit > 0.001)) return new Promise(() => {})
       if (params.work !== 'w-1') throw new ApiError('not_found', `this Host holds no Work ${params.work} in ${home}`)
       if (name === 'work.show') return { id: 'w-1', status: 'running', waiting: state.waiting, updatedAt: '2026-12-19T00:00:00.000Z', ...state.end }
       assert.equal(name, 'work.wait')
@@ -705,6 +710,7 @@ test('a client with the Tasks extension gets a task for a Work that runs, which 
       const first = await open()
       const { result: task } = await first('tools/call', waitCall())
       assert.deepEqual([task.resultType, task.status, task.ttlMs], ['task', 'working', null], `${what}: ${JSON.stringify(task)}`)
+      assert.ok(task.pollIntervalMs >= 10_000 && task.pollIntervalMs <= 30_000, `asked for every ${task.pollIntervalMs} ms`)
       assert.ok(task.taskId.length <= 128, 'an older client keeps no longer ID')
       const other = await open()
       for (const ask of [first, other]) {
@@ -714,6 +720,7 @@ test('a client with the Tasks extension gets a task for a Work that runs, which 
           [task.taskId, 'working', 'Work w-1 runs, waiting for the Worker codex/1 on step implement', task.createdAt],
           what,
         )
+        assert.equal(now.pollIntervalMs, task.pollIntervalMs)
         assert.equal(now.lastUpdatedAt, task.createdAt, 'the last event of the Work is older than the task')
       }
       await stop()
@@ -827,10 +834,11 @@ test('work_wait with a limit waits in one call until the Work ends, over a new s
       reached.every(({ params }) => params.limit <= 20),
       'no question is longer than the Host lets one be',
     )
-    await stop()
+    // The server over HTTP ends with its Host, so only the one on stdio is there when the next Host starts.
+    if (way === 'stdio') await stop()
     // Longer than the time between two messages of progress.
     await new Promise((done) => setTimeout(done, 6000))
-    await start()
+    if (way === 'stdio') await start()
     state.end = ENDS[1]
     const { result } = await waiting
     assert.deepEqual(result?.structuredContent, { id: 'w-1', ...ENDS[1] }, way)
@@ -847,8 +855,48 @@ test('work_wait with a limit waits in one call until the Work ends, over a new s
   await until(() => reached.length >= 2, 'the wait has begun')
   await stop()
   assert.match((await lost).content[0].text, /^not connected/)
+  from = performance.now()
+  assert.match((await c.call('work_wait', { work: 'w-1', limit: 3600 })).content[0].text, /^not connected/)
+  assert.ok(performance.now() - from < 10_000, 'a call that begins without a Host does not wait for one')
   await start()
+
+  // A Host that is there and answers nothing does not hold the call much longer than its limit.
+  for (const hangs of ['all', 'waits'] as const) {
+    state.hangs = hangs
+    from = performance.now()
+    assert.match((await c.call('work_wait', { work: 'w-1', limit: 1 })).content[0].text, /^not_answering/, hangs)
+    assert.ok(performance.now() - from < 10_000, `${hangs}: ${performance.now() - from} ms for a limit of 1 s`)
+  }
+  state.hangs = undefined
   assert.match((await c.call('work_wait', { work: 'w-2', limit: 3600 })).content[0].text, /^not_found/)
+})
+
+test('a wait with a limit asks again after a Host that did not answer in time, and no question outlasts what is left of the limit by more than 2 seconds', async () => {
+  const asked = async (limit: number) => {
+    const answers = ['running', new ApiError('not_answering', 'late'), 'succeeded']
+    const questions: { limit: number; timeoutMs: number }[] = []
+    const { wait } = waits(async (_name, params, timeoutMs) => {
+      questions.push({ limit: (params as { limit: number }).limit, timeoutMs: timeoutMs! })
+      // The first answer is slow: its time counts too.
+      if (questions.length === 1) await new Promise((done) => setTimeout(done, 300))
+      const next = answers.shift()
+      if (next instanceof ApiError) throw next
+      return { id: 'w-1', status: next }
+    })
+    const ctx = { mcpReq: { signal: new AbortController().signal } } as unknown as ServerContext
+    const { structuredContent } = await wait(operations['work.wait'].params, { work: 'w-1', limit }, ctx)
+    assert.deepEqual([structuredContent, answers], [{ id: 'w-1', status: 'succeeded' }, []])
+    return questions
+  }
+  const [long, short] = await Promise.all([asked(3600), asked(10)])
+  assert.deepEqual(
+    long.map(({ timeoutMs }) => timeoutMs),
+    [30_000, 22_000, 22_000],
+    'the first question only asks how the Work is, and a busy Host has the usual time for it',
+  )
+  assert.equal(short[0]!.timeoutMs, 12_000)
+  assert.ok(short[1]!.limit <= 9.71 && short[1]!.timeoutMs <= 11_710, JSON.stringify(short))
+  assert.ok(short[2]!.limit <= 8.72 && short[2]!.timeoutMs <= 10_720, JSON.stringify(short))
 })
 
 test('a client that goes away ends its wait over HTTP and a closed session that on stdio', async (t) => {

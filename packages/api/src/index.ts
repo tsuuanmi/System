@@ -1258,7 +1258,7 @@ export const operations = {
           .max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
           .default(3600)
           .describe(
-            `Limit in seconds, at most ${MAX_WAIT_SECONDS}. The CLI waits this long, also by default. An MCP call waits this long only when limit is given, else at most 20 seconds; your client may end a long call earlier. A task has no limit.`,
+            `Limit in seconds, at most ${MAX_WAIT_SECONDS}. The CLI waits this long, also by default. An MCP call waits this long only when limit is given, else at most 20 seconds; your client, or over HTTP a restart of the Host, may end a long call earlier. A task has no limit.`,
           ),
       })
       .strict(),

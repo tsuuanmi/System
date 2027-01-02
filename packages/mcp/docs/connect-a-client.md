@@ -41,7 +41,9 @@ For a Work that has ended, the answer is its outcome in all three.
 - **A task is the wait, not the Work.** `tasks/cancel`, a closed session and a lost connection never stop the Work. The server keeps nothing of a cancel: `tasks/get` goes on telling how the Work is.
 - **`tasks/get`** says `working` and what the Work waits for, then `completed` with what `work_wait` gives for the ended Work, also for one that failed or was cancelled.
 - **No task is stored.** Its ID holds the ID of the Work, and each question is answered from the Host, under the rights of the session that asks. So it holds over a new session, server or Host, and never expires.
-- **While no Host answers**, a task stays `working` and says so, and a call with a `limit` asks again until the limit. When there is no Host as the call begins, it says `not connected`.
+- **On stdio the server outlives its Host.** While no Host answers, a task stays `working` and says so, and a call with a `limit` asks again until the limit.
+- **Over HTTP the server ends with its Host**, and a restart breaks a call off without an answer: call again once the Host is back. Until then nothing answers for a task either; the server of the next Host does, under the same ID.
+- **A call with a `limit` that begins without a Host** says `not connected`. One whose Host is there and does not answer ends with `not_answering`, a few seconds after the limit at the latest.
 - **An ID of no Work** of this Host gets `Task not found`.
 - **A client can end a long call** before its `limit`: give a shorter one.
 

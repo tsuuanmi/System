@@ -21,7 +21,7 @@ process.on('disconnect', () => process.exit(0))
 const skills = await startingSkills()
 const server = createHttp(path, JSON.parse(devices) as Device[], ({ name, mode, notes }) =>
   createServer(
-    (operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : readOnlySession),
+    (operation, params, timeoutMs) => request(socketPath(hostHome()), operation, params, timeoutMs, mode === 'submit' ? name : readOnlySession),
     skills,
     mode,
     notes,
