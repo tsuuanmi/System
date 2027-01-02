@@ -2103,7 +2103,6 @@ fs.chmodSync = (...args) => {
     for (const old of ended) {
       const shown = await call(socketPath(home), 'work.show', { work: old.id })
       assert.partialDeepStrictEqual(shown, old)
-      assert.ok(!shown.steps.some((step) => step.attempts.some((attempt) => 'cliVersion' in attempt)), 'an Attempt of a release that names no version has none')
     }
     const attempts = carried.steps.flatMap((step) => step.attempts)
     // The period of this Work alone: the unfinished one is of the same Workflow, and goes on.

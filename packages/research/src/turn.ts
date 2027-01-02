@@ -36,6 +36,7 @@ const stands = await turn(home, {
   reports: (work) => ask('reports', work),
   mark: (order) => ask('mark', order),
   list: (item) => ask('list', item),
+  takeBack: (item) => ask('takeBack', item),
   finished: (order) => ask('finished', order),
 })
 parentPort!.postMessage({ stands } satisfies Said)

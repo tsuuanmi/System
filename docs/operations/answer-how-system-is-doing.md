@@ -31,5 +31,6 @@ It covers the Works admitted in the period, or all; a bound is a date, or a time
 | `attemptsWithoutCost`, `attemptsWithoutDuration` | How many of `attempts` are not in that sum |
 | The failure class `criterion-blocked` | The Worker of the failed step called a criterion blocked, also where it called another unmet: read the Task first, which may ask for what cannot be done |
 | `criterion-not-met` | It called a criterion unmet and none blocked |
+| In `dueTimes`, a gap `resting` | No fault: a Schedule asked nothing, because [the direction of each Question holds](../../packages/schedule/docs/a-firing.md#when-a-direction-holds). These due times are in `due` and not in `unreported` |
 
 Which CLI an Attempt ran is in `work show`: its `model` and, where it is known, its `cliVersion`.

@@ -930,6 +930,14 @@ test('an earlier Question whose title holds what is private is not named in the 
   s.begin({ rounds: [judged(1, '2026-12-30T12:00:00Z', ...asked)], waiting: [waits(1)] })
   assert.equal(await s.look(), undefined)
   assert.match(String(s.orders[0]!.task.context), /do not propose these again:\n- Table 1\?\n- What is printed\?\nOUR PROGRAM/)
+  // The name of the user that the Host runs as is a word like any other, where it is no login.
+  s.rows.length = 0
+  s.begin({ waiting: [waits(3, { title: 'What does the keeper print?' })] })
+  assert.equal(await s.look(), undefined)
+  assert.equal(s.orders.at(-1)!.task.title, 'What does the keeper print?')
+  s.rows.length = 0
+  s.begin({ waiting: [waits(4, { title: 'What does keeper@quay print?' })] })
+  assert.equal(await s.look(), 'waiting Question 1 is not sent: its Task would hold a login of the user the Host runs as')
   // Its own title stops it.
   s.rows.length = 0
   s.begin({ waiting: [waits(2, { title: 'What does Heron sell?' })] })
@@ -958,7 +966,10 @@ test('each kind of private thing is found, and what only looks like one is not',
       'By old-website/12',
       'By reader/7',
       'On TIDEBOX.',
-      'As keep\u200ber',
+      'As keep\u200ber@quay',
+      'ssh Keeper@[fe80::1]',
+      'In ~keeper/notes',
+      'In /data/home/keeper',
       'The c++ Club.',
     ]),
     [
@@ -970,7 +981,10 @@ test('each kind of private thing is found, and what only looks like one is not',
       'a Work ID',
       ...Array(3).fill('an Account'),
       'the name of this machine',
-      'the name of the user the Host runs as',
+      'a login of the user the Host runs as',
+      'a numeric address',
+      'a path of a home',
+      'a path of a home',
       'a word that its direction lists under private',
     ],
   )
@@ -980,10 +994,13 @@ test('each kind of private thing is found, and what only looks like one is not',
     'At 04:49:00, std::vector and a::b',
     'At 04:49:00: a::b: std::a1, 1:2:3 and ab:cd:12',
     'gatekeeper, tideboxes',
+    'The keeper of the quay; Keeper et al. 2026',
+    'keeper@18.2.0, gatekeeper@quay and https://example.com/~keeper/a',
+    'https://example.com/keeper and keeper @ quay',
     'https://example.com/x/claude-code/1',
     '',
   ]
-  assert.deepEqual(kinds(like), Array(7).fill(undefined))
+  assert.deepEqual(kinds(like), Array(10).fill(undefined))
 })
 
 test('the mark takes the place of a private thing alone, whatever stands beside it, and a text without one stays as it is written', () => {
@@ -996,6 +1013,9 @@ test('the mark takes the place of a private thing alone, whatever stands beside 
     ["In '/home/ann/my notes/x' and /home/o'neil/x's.", "In '[private]' and [private]."],
     ['At "~/a\nb" and "~/c', 'At "[private]\nb" and "[private]'],
     ['In /srv/keeper/a b', 'In [private] b'],
+    ['Keeper et al. asked keeper@quay.example.', 'Keeper et al. asked [private].'],
+    ['A keeper on keeper@tidebox-2, keeper@10.0.0.5 or keeper@[fe80::1].', 'A keeper on [private], [private] or [private].'],
+    ['The keeper has ~keeper/a, /home/keeper and /data/home/keeper/b.', 'The keeper has [private], [private] and /data[private].'],
     ['The blue heron bay is private.', 'The [private] is [private].'],
     ["Heron's, 10.0.0.5heron~/x herons", "[private]'s, [private] herons"],
     ['Ho\u200bst A\u0301', 'Ho\u200bst A\u0301'],

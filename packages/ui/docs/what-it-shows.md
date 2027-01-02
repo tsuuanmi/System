@@ -55,7 +55,7 @@ A goal is a [direction of research](../../research/docs/directions.md). The list
 
 Below the text stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. The contents are folded above the text, and a row above them, such as "2 asked now, 3 missing", leads down there.
 
-Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one. Neither is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
+Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, **Rests** that those which are not paused pass over it because [its direction holds](../../schedule/docs/a-firing.md#when-a-direction-holds), and **No schedule** that none has one. None of these is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
 
 ### A task
 
@@ -90,6 +90,7 @@ The page says in one sentence how many things are off. Below it stand two lists,
 | **Schedules** | When the next one asks | The questions of research: those asked now and those to come, by day |
 
 - **"Not all is known."** stands in the sentence, and "All is well." does not, where something may be off that was not read: no product, a limit without a value, a file that was left out, the Schedules, the settings or the Accounts, or where the view is over ten minutes old or a newer one could not be read.
+- **Questions that rest** have no day in **Schedules**: a line below names each of their Topics with why, and the others stand at the times that they leave. Whether a direction holds is counted anew at each reading, as after an answer you give on the page, so it can differ from [`held`](../../schedule/docs/a-firing.md#when-a-direction-holds), which is of the last Firing.
 - A fact of which nothing was read is "Not known". "+" stands where there may be more, such as "2 of 2+ kept" while a file is left out. The old numbers of a product whose measurement failed or is late count as not known, unless they miss their limit.
 
 ### A product

@@ -361,10 +361,14 @@ test('a stop at any write, and two looks at one time, do each word and each appr
     )
   }
   syncBuiltinESMExports()
+  // One that nobody began, and one that somebody did: the operator turns both down.
+  const taken = [5, 6].map((n) => ({ ...outcome(n), state: 'approved', item: `research-o${n}` }))
   const made = () => {
     const s = garden()
     rmSync(s.file('research/state'), { recursive: true })
-    s.put('research/outcomes.yml', [outcome(1, { mine: 1 }), outcome(2, { state: 'approved', item: 'research-o2' })])
+    s.put('research/outcomes.yml', [outcome(1, { mine: 1 }), outcome(2, { state: 'approved', item: 'research-o2' }), ...taken])
+    for (const { item } of taken) s.list.push({ project: 'garden', id: item, title: 'x', note: 'Approved' })
+    s.begun.add('research-o6')
     s.put('research/held.yml', [outcome(3, { mine: 'too' }), outcome(4)])
     s.finished['research-o2'] = START
     s.word(1, { kind: 'direction', goal: 'Find the shoals.' })
@@ -375,6 +379,8 @@ test('a stop at any write, and two looks at one time, do each word and each appr
     s.word(6, { kind: 'answer', topic: 'tables', outcome: 'O3', said: 'later' })
     s.word(7, { kind: 'answer', topic: 'tables', outcome: 'O3', said: 'approved' })
     s.word(8, { kind: 'pause', direction: 'nowhere' })
+    s.word(9, { kind: 'answer', topic: 'tables', outcome: 'O5', said: 'dropped' })
+    s.word(10, { kind: 'answer', topic: 'tables', outcome: 'O6', said: 'later' })
     return s
   }
   type Made = ReturnType<typeof made>
@@ -407,6 +413,11 @@ test('a stop at any write, and two looks at one time, do each word and each appr
         dying(() => {})
         return there
       },
+      async takeBack(item) {
+        const taken = s.host.takeBack(item)
+        dying(() => {})
+        return taken
+      },
     }
     await looks(s, host)
     armed = false
@@ -425,10 +436,16 @@ test('a stop at any write, and two looks at one time, do each word and each appr
       ['O1', 'proposed', undefined, 1],
       ['O2', 'done', 'research-o2', undefined],
       ['O3', 'approved', 'research-o3', 'too'],
+      ['O5', 'dropped', undefined, undefined],
+      ['O6', 'later', 'research-o6', undefined],
     ],
   )
-  assert.deepEqual([whole.lists[1]!.length, whole.said.length, whole.list.length, whole.left], [1, 8, 1, []])
-  assert.deepEqual(whole.names, [[], files(1, 2, 3, 4, 5, 6, 7), files(8)])
+  assert.deepEqual(whole.list.map(({ id, note }) => [id, note.split('\n').length]).sort(), [
+    ['research-o3', 1],
+    ['research-o6', 2],
+  ])
+  assert.deepEqual([whole.lists[1]!.length, whole.said.length, whole.list.length, whole.left], [1, 10, 2, []])
+  assert.deepEqual(whole.names, [[], files(1, 2, 3, 4, 5, 6, 7, 9, 10), files(8)])
   assert.ok(places > 50, String(places))
   for (last = 1; last <= places; last++)
     for (after of [false, true]) {
@@ -445,8 +462,8 @@ test('a stop at any write, and two looks at one time, do each word and each appr
   await turn(s.home, s.host)
   s.put(`research/inbox/${files(6)[0]}`, again)
   await turn(s.home, s.host)
-  const [state, { taken }] = [s.yml('outcomes.yml').at(-1).state, s.moved(6)]
-  assert.deepEqual([state, taken.why, s.moved(6, 'taken').taken.result], ['approved', 'a file of this name was taken already', 'done'])
+  const [state, { taken: put }] = [s.yml('outcomes.yml').find(({ id }: { id: string }) => id === 'O3').state, s.moved(6)]
+  assert.deepEqual([state, put.why, s.moved(6, 'taken').taken.result], ['approved', 'a file of this name was taken already', 'done'])
 })
 
 test('of a Project that is not given to the Host no file changes, whatever waits there', async () => {
@@ -530,10 +547,95 @@ test('an approved outcome is one item of the work list with its words, and it is
   await refusing({
     finished: async () => {
       s.put('research/outcomes.yml', [approved(9, { state: 'dropped', item: 'research-o9' })])
-      return { done: { 'research-o9': START } }
+      return { done: { 'research-o9': START }, gone: [] }
     },
   })
   assert.equal(shown()[0][1], 'dropped')
+})
+
+test('what was approved and is then dropped or put off leaves the work list, unless somebody began it: that stays and says so once; approved again it is listed again, and no later answer is lost', async () => {
+  const s = garden()
+  s.put(
+    'research/outcomes.yml',
+    [1, 2, 3].map((n) => outcome(n, { state: 'approved' })),
+  )
+  await s.look()
+  const ids = () => s.list.map(({ id }) => id).sort()
+  assert.deepEqual(ids(), ['research-o1', 'research-o2', 'research-o3'])
+  s.begun.add('research-o3')
+  const answer = (word: number, n: number, said: string, why = '') => s.word(word, { kind: 'answer', topic: 'tables', outcome: `O${n}`, said, why })
+  answer(1, 1, 'dropped')
+  answer(2, 2, 'later')
+  answer(3, 3, 'dropped', 'Ask\nann@example.com.')
+  // The list of this Host cannot be written: that is told, and the next look tries again.
+  const stands = (await turn(s.home, { ...s.host, takeBack: async () => ({ refused: 'no list' }) })).get('garden/tables')!
+  assert.ok(
+    stands.endsWith(
+      'the work list: O1 is not approved any more, and may still be there: no list; O2 is not approved any more, and may still be there: no list; O3 is not approved any more, and may still be there: no list',
+    ),
+    stands,
+  )
+  assert.equal(ids().length, 3)
+  assert.equal(await s.look(), 'no Question waits')
+  await s.look()
+  assert.deepEqual(ids(), ['research-o3'])
+  const lines = () =>
+    s.list
+      .find(({ id }) => id === 'research-o3')!
+      .note.split('\n')
+      .slice(1)
+  const dropped = 'Not approved any more: the operator answered dropped 2026-12-31T04:03 UTC. Why: Ask [private].'
+  assert.deepEqual(lines(), [dropped])
+  // Also where somebody wrote below it.
+  const mine = 'Paper is ordered.'
+  s.list[0]!.note += `\n${mine}`
+  await s.look()
+  assert.deepEqual(lines(), [dropped, mine])
+  // Another answer on it is told too, and so is an approval: an earlier line alone would say the contrary.
+  answer(4, 3, 'later')
+  await s.look()
+  const later = 'Not approved any more: the operator answered later 2026-12-31T04:04 UTC. Why: none'
+  assert.deepEqual(lines(), [dropped, mine, later])
+  for (const n of [1, 2, 3]) answer(4 + n, n, 'approved')
+  await s.look()
+  await s.look()
+  assert.deepEqual(ids(), ['research-o1', 'research-o2', 'research-o3'])
+  assert.match(lines()[3]!, /^Approved 2026-12-31T04:07 UTC, result O3 /)
+  assert.equal(lines().length, 4)
+  const shown = () => s.yml('outcomes.yml').map(({ state, item, taken_back }: Record<string, unknown>) => [state, item, taken_back])
+  assert.deepEqual(
+    shown(),
+    [1, 2, 3].map((n) => ['approved', `research-o${n}`, undefined]),
+  )
+  // A stop after the item was taken off, and an approval before the next look.
+  answer(8, 1, 'later')
+  await turn(s.home, {
+    ...s.host,
+    async takeBack(item) {
+      await s.host.takeBack(item)
+      throw new Error('killed')
+    },
+  })
+  assert.deepEqual(ids(), ['research-o2', 'research-o3'])
+  answer(9, 1, 'approved')
+  await s.look()
+  assert.deepEqual([ids().length, shown()[0]], [3, ['approved', 'research-o1', undefined]])
+})
+
+test('an approved outcome keeps the others of its direction back while its item is on the work list or that is not known, and no longer once the item was removed', async () => {
+  const s = garden()
+  s.put('research/outcomes.yml', [outcome(1, { state: 'approved', answer: { at: '2026-12-31T04:00:00Z', by, said: 'approved', why: '' } })])
+  s.put('research/held.yml', [outcome(2)])
+  const offered = () => s.yml('outcomes.yml').map(({ id }: { id: string }) => id)
+  await s.look()
+  await s.look()
+  assert.deepEqual(offered(), ['O1'])
+  s.list.length = 0
+  await turn(s.home, { ...s.host, finished: async () => ({ refused: 'no list' }) })
+  assert.deepEqual(offered(), ['O1'])
+  await s.look()
+  assert.deepEqual(offered(), ['O1', 'O2'])
+  assert.deepEqual([s.list, s.yml('outcomes.yml')[0].state], [[], 'approved'])
 })
 
 test('a word that would make a list too large waits alone, and one whose name is too long for a file is refused: the later ones are done', async () => {

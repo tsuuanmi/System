@@ -12,7 +12,7 @@ import { below, Refused, refused, whyOf, ymls } from './files.ts'
 import { blockOf, DATA, maskedBy, refusedBefore, type Mask } from './judge.ts'
 import { directionOf, isPlain, isText, listOf, mapOf, mapsOf, needed, outlineOf } from './learning.ts'
 import { yamlOf } from './outcomes.ts'
-import { composed, MARK, maskOf, privateIn, wordsOf } from './private.ts'
+import { composed, MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
 import { dumped, english, eventLine, first, isVietnamese, line, said } from './question.ts'
 import { append, bytesOf, writeState, writeWhole } from './records.ts'
 import { refusalOf, WAY } from './report.ts'
@@ -77,7 +77,7 @@ function directionsIn(project: string, research: string | undefined): { directio
     }
   })
 }
-/** What is private for the outlines of a direction: the words of every direction of its Project, and of each other Project that it lists a Topic of. */
+/** The words of every direction of the Project, and of each other Project that one of `listed` is a Topic of. */
 function wordsFor(projects: string, project: string, listed: readonly string[], own: readonly { words: string[] }[]): string[] {
   const others = new Set(listed.flatMap((key) => elsewhere(key)?.where ?? []))
   others.delete(project)
@@ -86,6 +86,23 @@ function wordsFor(projects: string, project: string, listed: readonly string[], 
     return directory === undefined ? [] : directionsIn(where, below(directory, 'research'))
   })
   return [...new Set([...own, ...theirs].flatMap(({ words }) => words))]
+}
+/**
+ * What is private for a Task that the Host has thought over, a judgement, a report or the first outlines: one place for all of them.
+ * It throws where a direction cannot be read. `listed` are the Topics that what is asked for is made from.
+ */
+export function privateOf(projects: string, project: string, research: string, listed: readonly string[], known: Names) {
+  const own = directionsIn(project, research)
+  const listedWords = wordsFor(projects, project, listed, own)
+  // As the name of a Topic has them: a name of one word is looked for in names alone, for without its marks it can be another word.
+  const names = listedWords.map(nameOf).filter(Boolean)
+  const words = [...listedWords, ...names.filter((one) => one.includes('-'))]
+  return {
+    own,
+    mask: maskOf(words, known),
+    maskName: maskOf([...words, ...names], known),
+    isPrivate: (whole: string) => privateIn(whole, words, known) !== undefined,
+  }
 }
 
 /** What a direction lacks. */
@@ -304,15 +321,9 @@ async function outlineOne(
   const rulesNow = () => {
     // Its own first: what is wrong with that is told as it is.
     wordsOf(aims.private)
-    const own = directionsIn(project, research)
-    const listedWords = wordsFor(projects, project, listed, own)
-    // As the name of a Topic has them: a name of one word is looked for in names alone, for without its marks it can be another word.
-    const names = listedWords.map(nameOf).filter(Boolean)
-    const words = [...listedWords, ...names.filter((one) => one.includes('-'))]
+    const { own, ...rules } = privateOf(projects, project, research, listed, host.names)
     return {
-      mask: maskOf(words, host.names),
-      maskName: maskOf([...words, ...names], host.names),
-      isPrivate: (whole: string) => privateIn(whole, words, host.names) !== undefined,
+      ...rules,
       /** The Topics that the other directions of the Project list. */
       named: new Set(
         own

@@ -238,8 +238,8 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
       const running = new Map(status().map((one) => [one.name, one]))
       const entries = open(home).entries.filter((entry) => project === undefined || entry.project === project)
       const schedules = entries.map(async (entry): Promise<Listed> => {
-        const nextAt = entry.paused ? undefined : running.get(entry.name)?.nextAt
-        return { ...shown(entry), ...(nextAt === undefined ? {} : { nextAt }), ...(await questionsOf(entry)) }
+        const { nextAt, held } = (entry.paused ? undefined : running.get(entry.name)) ?? {}
+        return { ...shown(entry), ...(nextAt === undefined ? {} : { nextAt }), ...(held === undefined ? {} : { held }), ...(await questionsOf(entry)) }
       })
       let room = MOST_LISTED
       const cut = (one: Listed): Listed => {

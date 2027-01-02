@@ -62,6 +62,11 @@ export function site() {
   /** The work list of the Project, and when each item of it was done. */
   const list: Parameters<Host['list']>[0][] = []
   const finished: Record<string, string> = {}
+  /** The items that somebody began. */
+  const begun = new Set<string>()
+  const noted = (item: (typeof list)[number], note: string) => {
+    if (!item.note.endsWith(note)) item.note += `\n${note}`
+  }
   const place: Awaited<ReturnType<Host['place']>>[] = [{ missing: 'no place' }]
   const id = () => `w-${String(rows.length + 1).padStart(16, '0')}`
   /** A Work that somebody else asked. */
@@ -111,10 +116,24 @@ export function site() {
       return {}
     },
     async list(item) {
-      if (!list.some(({ id }) => id === item.id)) list.push(item)
+      const there = list.find(({ id }) => id === item.id)
+      if (there) noted(there, item.note)
+      else list.push({ ...item })
       return {}
     },
-    finished: async ({ items }) => ({ done: Object.fromEntries(items.flatMap((id) => (finished[id] === undefined ? [] : [[id, finished[id]]]))) }),
+    async takeBack({ id, note }) {
+      const there = list.find((one) => one.id === id)
+      if (there && begun.has(id)) {
+        noted(there, note)
+        return { stays: true }
+      }
+      if (there) list.splice(list.indexOf(there), 1)
+      return { stays: false }
+    },
+    finished: async ({ items }) => ({
+      done: Object.fromEntries(items.flatMap((id) => (finished[id] === undefined ? [] : [[id, finished[id]]]))),
+      gone: items.filter((id) => finished[id] === undefined && !list.some((one) => one.id === id)),
+    }),
   }
   const path = file('research/state/tables.json')
   return {
@@ -129,6 +148,7 @@ export function site() {
     marks,
     list,
     finished,
+    begun,
     host,
     /** Names the repository where the rounds are judged. */
     approve: () => (place[0] = { repository: '/srv/empty', commit: 'c'.repeat(40) }),

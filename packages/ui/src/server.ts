@@ -302,7 +302,7 @@ export function createUi(options: Options): Server {
       const scheduled = options.schedules
         ? {
             ...labelled,
-            settings: { ...options.schedules.view(), turns: await questions!.turns() },
+            settings: { ...options.schedules.view(), turns: await questions!.turns(answer.holdAt ?? 0) },
             ...(feedback ? answers(feedback.shown()) : { learning: readLearning(options.schedules.home) }),
             operations: readOperations(options.schedules.home),
           }
@@ -329,7 +329,7 @@ export function createUi(options: Options): Server {
   const answers = ({ learning, feedback }: ReturnType<FeedbackPresses['shown']>) => ({ learning, feedback: { token, ...feedback } })
   /** The Topics, as `<project>/<topic>`, that the page has only from an answer of the last good view or from a Schedule. */
   async function topicsNamed(): Promise<Set<string>> {
-    const turns = new Map((await questions!.turns()).map((turn) => [turn.name, turn]))
+    const turns = new Map((await questions!.turns(0)).map((turn) => [turn.name, turn]))
     const ofSchedules = options.schedules!.view().entries.flatMap(({ name, project }) => {
       const turn = turns.get(name)
       const topics = turn && 'questions' in turn ? [...turn.questions, ...turn.refused].map((one) => one.topic) : []

@@ -30,7 +30,7 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   // Outside the home, which no Worker may read.
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const gate = join(outside, 'gate')
-  // From the worktree of an Attempt, `attempts/<attempt>/work`: a path of this machine in the Task could hold the name of its user.
+  // From the worktree of an Attempt, `attempts/<attempt>/work`: a path of this machine in the Task could be one of a home.
   const plan = {
     mode: 'text',
     text: 'A report.',
@@ -231,6 +231,29 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   await until('the outcome is done', async () => outcomes()[0].state === 'done')
   assert.match(outcomes()[0].done_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
 
+  // What the operator approved and then turns down leaves the list, and comes back with the next approval; one that somebody began stays.
+  const answer = async (said: 'approved' | 'dropped' | 'later') => {
+    const { results } = await ask('direction.list', { project: 'garden' })
+    const { seen } = results.find(({ id }) => id === 'O2')!
+    await ask('research.say', { project: 'garden', kind: 'answer', topic: 'tables', result: 'O2', said, seen: seen! })
+  }
+  const isListed = async () => (await listed()).some(([id]) => id === 'research-o2')
+  await answer('approved')
+  await until('the second is on the list', isListed)
+  await until('the outcome names it', async () => outcomes()[1].item === 'research-o2')
+  await answer('dropped')
+  await until('it is off the list', async () => !(await isListed()))
+  await until('the outcome names none', async () => outcomes()[1].state === 'dropped' && outcomes()[1].item === undefined)
+  await answer('approved')
+  await until('it is on the list again', isListed)
+  await until('the outcome names it again', async () => outcomes()[1].item === 'research-o2')
+  await ask('todo.change', { project: 'garden', id: 'research-o2', doing: 'paper is ordered' })
+  await answer('later')
+  const note = async () => (await ask('todo.history', { project: 'garden', id: 'research-o2' })).changes.at(-1)!.set?.note
+  await until('its note says so', async () => (await note())?.includes('the operator answered later'))
+  await sleep(SOME_TURNS_MS)
+  assert.equal((await note())!.split('the operator answered later').length, 2)
+
   // A state that cannot be read is told at once, and a flow.yml that cannot be is among what is not known.
   put('state/tables.json', '{"secret')
   assert.deepEqual((await show()).flow, { stands: 'the state file cannot be used: is not JSON' })
@@ -249,7 +272,7 @@ test('a Host that has a place for it judges a round whose answers are in and wri
   const research = join(home, 'projects/garden/research')
   /**
    * In each Task, so that no Work here has the ID of one in a run of this test beside it: a Host ends what is left of an Attempt by that ID.
-   * No name of this machine: the Host sends no Task that holds the name of its user, which the name of a folder here can.
+   * No path of this machine: the Host sends no Task that holds one of a home.
    */
   const mark = randomBytes(8).toString('hex')
   const put = (path: string, value: unknown) => {
@@ -550,7 +573,7 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
     process.env[key] = value
   }
   const names = { machine: hostname(), user: userInfo().username, home: `${homedir()}/x`, account: 'reader/7' }
-  for (const [name, said] of Object.entries(names)) topic(name, [`Is it ${said}?`])
+  for (const [name, said] of Object.entries(names)) topic(name, [`Is it ${said}${name === 'user' ? '@quay' : ''}?`])
   // One result is enough here to hold a Topic that asked before.
   topic('held', ['Table 0?'])
   const state = join(research, 'state/held.json')
@@ -588,10 +611,29 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   })
   await sleep(1500)
   assert.equal(asked, 0)
+  // What a Schedule asks: also of a Project that is not given to the Host. Where the files are not read, a Topic without an outline is asked.
+  assert.deepEqual(await service!.held('garden', ['held', 'nowhere'], t.signal), [
+    { topic: 'held', why: "1 result of its direction waits for the operator's answer" },
+  ])
+  // Where the results cannot be read, one whose outline names no direction is asked too, unless that cannot be read either.
+  put('topics/free.yml', { title: 'Free' })
+  const all = () => service!.held('garden', ['held', 'free', 'nowhere'], t.signal)
+  const limit = AbortSignal.timeout
+  let failing = 1
+  const quick = t.mock.method(AbortSignal, 'timeout', (ms: number) => limit.call(AbortSignal, ms === 20_000 && failing-- > 0 ? 1 : ms))
+  const why = 'the files of research took too long'
+  assert.deepEqual(await all(), [{ topic: 'held', why }])
+  failing = 2
+  assert.deepEqual(
+    await all(),
+    ['held', 'free'].map((topic) => ({ topic, why })),
+  )
+  quick.mock.restore()
+  rmSync(join(research, 'topics/free.yml'))
   put('flow.yml', { by: 'host' })
   const reasons = () => Object.keys(names).map((name) => service!.stands('garden', name)?.replace(/^waiting Question 1 is not sent: its Task would hold /, ''))
   await when(() => reasons()[0]?.startsWith('the name'), 'the first look', 20_000)
-  assert.deepEqual(reasons(), ['the name of this machine', 'the name of the user the Host runs as', 'a path of a home', 'an Account'])
+  assert.deepEqual(reasons(), ['the name of this machine', 'a login of the user the Host runs as', 'a path of a home', 'an Account'])
   assert.match(service!.stands('garden', 'held')!, /^1 result of its direction waits for the operator's answer/)
   // A turn that ends in a fault is told of each Topic, in no word of the fault, until one comes to its end.
   const fault = () => service!.stands('garden', 'machine')!

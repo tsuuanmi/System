@@ -3,7 +3,7 @@ summary: List, make, change, pause and delete a Schedule and its Questions by an
 ---
 # Schedules and Questions
 
-`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions. The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
+`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time, its Questions and, as `held`, the Topics whose Questions it [passed over because their direction holds](../../schedule/docs/a-firing.md#when-a-direction-holds). The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
 
 ```sh
 system schedule change --project shop --name weekly --workflow research --at 'Mon *-*-* 08:00:00'
@@ -32,6 +32,6 @@ A `file` named `<topic>--<question>.yml`, both in lowercase letters and digits w
 Give `project`, `schedule`, `file` and one of:
 
 - `task`: the fields of the [Task](../../../docs/operations/write-a-task.md#the-whole-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
-- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead.
+- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead. This is not the rest of a Schedule [whose directions hold](../../schedule/docs/a-firing.md#when-a-direction-holds): that one needs no pause and goes on by itself.
 
 No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**, but the dashboard goes by the title of a Question that is still asked before it goes by the Topic of the Work, and can show a result under the wrong one: give each its own. The [rounds of a Topic](../../research/docs/rounds.md#what-a-look-does) go by the Topic of the Work alone.

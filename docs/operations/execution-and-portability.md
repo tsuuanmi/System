@@ -44,10 +44,11 @@ Without an editor: [`schedule.change` and `question.change`](../../packages/api/
 
 ### Read its status
 
-`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and `trouble`. Unread answers: `system research list --topic <topic> --handled no`, with the Topic that [the file of the Question names](../../packages/api/docs/schedules.md#change-a-question), else the name of the Schedule, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
+`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `held`, `reason` and `trouble`. Unread answers: `system research list --topic <topic> --handled no`, with the Topic that [the file of the Question names](../../packages/api/docs/schedules.md#change-a-question), else the name of the Schedule, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
 
 | It shows | Do |
 | --- | --- |
+| `held` | No fault: results of the direction of these Topics wait for the operator. [Ask for an answer](../../packages/research/docs/directions.md#hand-in-what-the-operator-said), or mend the file that `why` names. With `restsSince` [nothing else is left to ask](../../packages/schedule/docs/a-firing.md#when-a-direction-holds) |
 | `overrun` | Inspect `work`. Narrow the Question or widen the cadence |
 | `missed` | Check the service logs, and keep the Host serving at due times |
 | `failing`, or another `reason` | Correct the Question or the setup |
