@@ -6,9 +6,22 @@ covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons
 
 ## Home
 
-What runs is on [Goals](#goals). The list of what waits for you shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project. A press on one of these leads to its page there, where you [answer](answer-research.md).
+What runs is on [Goals](#goals). Home has one row for each thing that waits for you, with a word that says what it is, and its heading counts them. What stops work stands first:
 
-- A question stands with its Project, its age and a line of its recommendation. A press opens all of it, with its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
+| Word | What waits, in this order |
+| --- | --- |
+| **Sign in** | An Account to sign in |
+| **Question** | An [open question](../../../docs/operations/list-of-the-work.md#ask-the-operator) of a work list, the longest waiting first |
+| **Used?** | With `schedules`: a result of development or operations that is done and has no word on its use. The one that is the first to count as not used is at the top, and one without a time at which it was done is last |
+| **Result** | With `schedules`: a proposed result of development or operations, by its goal, the best evidence first |
+| **Direction** | With `schedules`: a proposed [direction of research](../../research/docs/directions.md) |
+
+- **Of more than three results of one goal** three have a row. The next row says how many more there are, and a press opens these in the list.
+- **A press on a row** opens the thing beside the list. In one column it is a page of its own, and the way back is to the same place of the list.
+- **You [answer](answer-research.md) a result or a direction there.** Its row then says what became of it, such as "Used", and the next thing opens. The row goes with the next reading: after five minutes, or when you press the round arrow or come back to the page.
+- **A result that was built** says on which day it counts as not used, and leaves Home at that moment. Where its file has no time at which it was done, it says that this is not known.
+- A question opens with its age, its recommendation, its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
+- An insight waits for nobody: it stands at its goal alone.
 - "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
 - **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on research were not read stands by itself above the list ([what that means](answer-research.md)).
 - An address that begins with `https://` is a link, but not one that was cut.

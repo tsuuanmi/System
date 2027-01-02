@@ -2,7 +2,7 @@ const CLOSE = '<p class="end2"><button class="round" data-close="1" aria-label="
 const show = (h) => {
   const from = key(pressed) || key(document.activeElement) || 'h1'
   if (!$('dlg').open) opener = from
-  shownAcc = shownAsk = undefined
+  shownAcc = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -16,7 +16,7 @@ const show = (h) => {
 }
 
 const act = {
-  now: () => load(true),
+  now: () => anew(true),
   login,
   send,
   change,
@@ -24,6 +24,8 @@ const act = {
   begin,
   project: (p) => {
     S.project = S.project === p ? '' : p
+    // Another list, in its own order.
+    S.answered.clear()
     draw()
   },
   more: (k) => {
@@ -44,21 +46,13 @@ const act = {
   close: () => $('dlg').close(),
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
-    if (!a) return
-    // On Home it stands beside the list.
-    if (view0() !== 'goals') {
-      pick({ kind: 'wait', key: k })
-      if (wide()) return
-    }
-    show(askPane(a))
-    shownAsk = true
+    if (a) show(askPane(a))
   },
-  sign: (r) => {
-    pick({ kind: 'sign', key: r })
-    if (!wide()) act.acc(r)
-  },
+  // A row of Home, which opens beside the list; on a phone it is a link. And the rest of the results of a goal there.
+  open: (id) => pick({ kind: 'row', key: id }),
+  rest: unfold,
   // An Account among the others: in the middle of Home, but where the Accounts themselves stand there.
-  quota: (r) => (wide() && homeList() && !only() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
+  quota: (r) => (wide() && homeList(homeRows()) ? pick({ kind: 'acc', key: r }) : act.acc(r)),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r

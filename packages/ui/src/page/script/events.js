@@ -10,6 +10,8 @@ addEventListener('click', (v) => {
   const a = v.target.closest('a')
   outside(a)
   if (a?.id) came = a.id
+  // What the link leads to on the other page; with a key held that opens elsewhere.
+  if (a?.dataset?.want && !(v.ctrlKey || v.metaKey || v.shiftKey)) want = a.dataset.want
   const t = v.target.closest('button')
   if (!t) return
   for (const k in t.dataset)
@@ -114,6 +116,16 @@ addEventListener('hashchange', () => {
   if ($('dlg').open) $('dlg').close()
   // What is opened takes the focus to its title, but not from the list beside it; the way back is to the row that was pressed.
   const same = D?.at && at(from) === at(last)
+  // On a phone the way back to the list of Home is to the place where it was left, with the focus on the row that was pressed.
+  if (same && at(last) === 'home') {
+    const left = openedHome(from)
+    if (wide()) return draw()
+    if (!left) S.top = document.scrollingElement?.scrollTop ?? 0
+    draw()
+    const list = !openHome()
+    scrollTo(0, list ? S.top : 0)
+    return focusOn((list && left && $(left)) || $('view').querySelector('h1'))
+  }
   if (D?.at && last === ASKS && at(from) === 'goals') want = came
   else if (same && at(last) === 'operations') {
     const left = productAt(from)
@@ -142,7 +154,7 @@ const old = () => !D?.at || clock() - new Date(D.at) >= 3e5
 draw()
 load(false, false, true)
 setInterval(() => {
-  if (document.visibilityState === 'visible') load()
+  if (document.visibilityState === 'visible') anew()
 }, 3e5)
 
 addEventListener('visibilitychange', () => {
@@ -152,6 +164,6 @@ addEventListener('visibilitychange', () => {
   }
   const long = clock() - away > 15000
   away = undefined
-  if (long || old()) load(false, false, true)
+  if (long || old()) anew(false, false, true)
   else if (awaited && !timer && !inflight) load(false, true)
 })

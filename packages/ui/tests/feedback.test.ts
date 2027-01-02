@@ -321,9 +321,13 @@ test('a press that waits stands in its answer and in each view as if it was done
   assert.deepEqual(research.results[0].state, 'done')
   o3('unused')
   assert.equal((await view()).learning.research.results[0].state, 'unused', 'nor does it take the place of that word')
-  o3('done')
+  const done_at = new Date().toISOString()
+  put('outcomes.yml', [{ id: 'O3', topic: 'retries', kind: 'operations', what: 'What O3 says', state: 'done', at: '2026-01-10', done_at }])
+  const from = new Date(Date.parse(done_at) + 7 * 24 * 60 * 60_000).toISOString()
+  assert.equal((await view()).learning.research.results[0].unusedFrom, from)
   const used = await press(answer('O3', 'used', 'Used', 'done'))
-  assert.deepEqual([used.status, used.body.learning.research.results[0].state], [200, 'used'])
+  const [o3Now] = used.body.learning.research.results
+  assert.deepEqual([used.status, o3Now.state, o3Now.unusedFrom], [200, 'used', undefined], 'with its word it counts as not used at no time')
   assert.deepEqual(research.refused, [
     { project: 'shop', file: 'research/inbox/link.json', why: 'is a link or no file' },
     { project: 'shop', file: 'research/inbox/other.json', why: 'is no press of the page' },

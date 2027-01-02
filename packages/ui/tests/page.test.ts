@@ -184,6 +184,8 @@ async function page(
   const found = new Map<string, object>()
   let narrow = false
   let scrolls = 0
+  /** What scrolls on a phone. */
+  const scroller = { scrollTop: 0 }
   // Below the wide layout; a test of that turns the window to it.
   let width = 800
   const turned: (() => void)[] = []
@@ -218,6 +220,7 @@ async function page(
       activeElement: null,
       documentElement: { classList: { add: (one: string) => void root.add(one), remove: (one: string) => void root.delete(one) } },
       title: '',
+      scrollingElement: scroller,
       visibilityState: 'visible',
     },
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
@@ -251,7 +254,10 @@ async function page(
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }),
-    scrollTo: () => void scrolls++,
+    scrollTo: (_: number, y: number) => {
+      scrolls++
+      scroller.scrollTop = y
+    },
     setTimeout: (run: () => void, ms: number) => (ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run),
     clearTimeout: (run?: () => void) => {
       for (const all of [timers, limits]) if (run && all.includes(run)) all.splice(all.indexOf(run), 1)
@@ -343,6 +349,9 @@ async function page(
     seen,
     views: () => views.length,
     scrolls: () => scrolls,
+    /** The reader scrolls to there, and where the page is scrolled to. */
+    scrolled: (y: number) => void (scroller.scrollTop = y),
+    scrolledTo: () => scroller.scrollTop,
     viewed: () => views,
     later,
     overdue,
@@ -376,20 +385,17 @@ const titles = (html: string) => [...html.matchAll(/<a class="card" title="([^"]
 
 /** The text of an attribute or of a line. */
 const plain = (html: string) => html.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-/** A row of Home that waits for the operator: its key, its whole title, its Project and its lines. */
+/** A row of Home that waits for the operator: its ID, its whole title, its Project, its name and its word. On a phone it is a link. */
 const waiting = (html: string) =>
   [
     ...html.matchAll(
-      /<button class="it" id="[^"]*" data-(wait|sign)="([^"]*)" title="([^"]*)"(?: aria-current="true")?>(<i class="dot[^>]*><\/i>)?<span(?: class="two")?>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<\/button>/g,
+      /<(?:button|a) class="it" id="([^"]*)" (?:data-open|href)="[^"]*" title="([^"]*)"(?: aria-current="true")?>(<i class="dot[^>]*><\/i>)<span><span data-fit="" class="t">([^<]*)<\/span><\/span><span class="st">([^<]*)<\/span><\/(?:button|a)>/g,
     ),
-  ].map(([, kind, key, title, dot, lines]) => ({
-    [kind!]: plain(key!),
-    title: plain(title!),
-    project: dots(dot ?? '')[0]?.[0],
-    lines: [...lines!.matchAll(/<span (?:data-fit="" )?class="(?:[td]|rec)">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)),
-  }))
-/** The dialogs of the questions of Home, in the order of their rows. */
-const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
+  ].map(([, id, title, dot, name, word]) => ({ id: plain(id!), title: plain(title!), project: dots(dot!)[0]?.[0], name: plain(name!), word: word! }))
+/** The address of what a row of Home opens on a phone. */
+const openAt = (id: string) => `#home?open=${encodeURIComponent(id)}`
+/** The pages of the questions of Home on a phone, in the order of their rows. */
+const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ id, word }) => (word === 'Question' ? [at(openAt(id))] : []))
 /** The rows of the Topics that a page shows, as they stand. */
 const topicRows = (html: string) => [...html.matchAll(/<a class="it" id="topic-[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!))
 /** The address of the page of the Topics of no direction. */
@@ -496,13 +502,14 @@ test('a row of Home has the question, and opened that is the heading, with the r
     for (const width of [820, 1280]) {
       at.turn(false, width)
       const [one] = waiting(at())
-      assert.deepEqual(one!.lines, [row, 'Recommended: Yes'], note)
-      const dialog = at.press({ wait: one!.wait as string })
-      const html = width === 820 ? dialog : paneOf(at.byId('view').innerHTML)
-      assert.ok(html.includes(`<h2><span class="say">${heading}</span></h2>`), `${note} at ${width}\n${html}`)
+      assert.deepEqual([one!.name, one!.word], [row, 'Question'], note)
+      pressRow(at, one!.id)
+      const html = at.byId('view').innerHTML
+      const level = width === 820 ? 'h1' : 'h2'
+      assert.ok(html.includes(`<${level}><span class="say">${heading}</span></${level}>`), `${note} at ${width}\n${html}`)
       assert.ok(html.includes('<div class="note say"><b>Recommended:</b> Yes.</div>'), html)
       if (rest) assert.ok(html.includes(`<div class="note say">${rest}</div>`), `${note} at ${width}\n${html}`)
-      at.dialog().close()
+      assert.equal(at.dialog().open, false)
     }
   }
 })
@@ -531,7 +538,7 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
     // A question that is known is counted.
     [
       (answer) => (asked(answer), (answer.operator.asked.omitted = 1)),
-      '# 1 thing for you == What waits for you + Something more may wait 1 more question not shown [shop] Say when? Recommended: Yes 2 h ago',
+      '# 1 thing for you == What waits for you + Something more may wait 1 more question not shown [shop] Say when? Question',
     ],
     // A view that is old or whose newer one could not be read may miss one.
     [() => {}, '# Not known what waits == What waits for you', {}, { at: '2026-01-15T06:00:00.000Z' }],
@@ -539,7 +546,7 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
     // What is wrong with the Host stands above what waits, once.
     [
       (answer) => (Object.assign(answer.host, { ready: false, notMounted: { items: ['<b>ui'], omitted: 0 }, sandbox: { codex: 'off' } }), asked(answer)),
-      '# 1 thing for you == What waits for you ! The Host is not ready. ! Not mounted: <b>ui ! The sandbox of codex is off [shop] Say when? Recommended: Yes 2 h ago',
+      '# 1 thing for you == What waits for you ! The Host is not ready. ! Not mounted: <b>ui ! The sandbox of codex is off [shop] Say when? Question',
     ],
   ] as [(answer: any) => void, string, Partial<Answers>?, object?][])
     for (const width of [402, 1320]) {
@@ -1972,46 +1979,76 @@ const manyResults = (put: (path: string, value: object) => void) => {
 }
 /** The results that a page shows, in their order. */
 const cameIds = (at: Opened) => [...at.byId('view').innerHTML.matchAll(/ id="result-[^"]*\/([^"/]*)"/g)].map(([, id]) => id)
-const homeRows = (at: Opened) => [...at().matchAll(/<a class="it" id="(wait-[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, id, row]) => [id!, text(row!)])
+/** The rows of Home, each with its name and its word, also those that say how many more there are. */
+const homeRows = (at: Opened) => {
+  const all = seen(at('#home'))
+  return all.slice(
+    all.indexOf('== What waits for you') + 1,
+    all.findIndex((line) => /^== (What was chosen|Quota)/.test(line)),
+  )
+}
 /** How many things wait, as the heading of Home says it. */
-const homeCount = (at: Opened) => Number(/^(\d+) things? for you/.exec(text(at()))?.[1] ?? 0)
+const homeCount = (at: Opened) => Number(/^(\d+) things? for you/.exec(text(at('#home')))?.[1] ?? 0)
 
-test('Home has one row for each direction with the number of its results that wait, one for those of no direction, and a proposed direction once, without a word of an insight; each leads to its page', async (t) => {
-  const { shown, feedback, put } = answering(t)
+/** A result that was built at this time. */
+const built = (id: string, topic: string, done_at?: string, more: object = {}) => ({
+  ...{ id, topic, kind: 'development', what: `Built ${id}`, state: 'done', at: '2026-01-01', done_at },
+  ...more,
+})
+
+test('Home has one row for each thing that waits, what stops work first and of the results those whose seven days end first, with a goal of more than three results as three and "N more", which a press opens; its number counts them all', async (t) => {
+  const { home, shown, feedback, put } = answering(t)
   manyResults(put)
+  const file = join(home, 'projects/shop/research/outcomes.yml')
+  const proposed = JSON.parse(readFileSync(file, 'utf8'))
+  const late = built('B2', 'alone', '2026-01-10T08:00:00Z')
+  const soon = built('B1', 'alone', '2026-01-09T08:00:00Z', { kind: 'operations' })
+  put('shop/research/outcomes.yml', [
+    ...proposed,
+    late,
+    soon,
+    built('B3', 'retries'),
+    // None of these waits: its seven days are over, it has its word, it is an insight, or it is in another state.
+    built('X1', 'alone', '2026-01-08T08:59:59Z'),
+    built('X2', 'alone', '2026-01-10T08:00:00Z', { state: 'used' }),
+    built('X3', 'alone', '2026-01-10T08:00:00Z', { kind: 'insight' }),
+    built('X4', 'alone', undefined, { state: 'approved' }),
+  ])
   const at = await page(shown, { feedback })
-  const cheap = ['wait-direction-shop/cheap', 'Cheaper <i>runs Direction']
-  const orders = ['wait-direction-shop/orders', 'Fewer lost orders 5 to review']
-  const others = ['wait-other-shop', 'Without a goal 2 to review']
-  assert.deepEqual(homeRows(at), [cheap, orders, others])
-  const more = homeCount(at) - 3
-  assert.equal(dots(at().split('id="wait-')[1]!)[0]?.[0], 'shop')
-  for (const [[id], to] of [
-    [cheap, CHEAP_AT],
-    [orders, ORDERS_AT],
-    [others, otherAt('shop')],
-  ] as const) {
-    at.go('#home')
-    pressRow(at, id!)
-    assert.equal(at.location.hash, to)
-  }
-  // Results of a proposed direction give it no second row, and a direction with an insight alone has none.
-  put('shop/research/topics/limits.yml', { title: 'Limits', direction: 'cheap' })
-  const moved = await page(shown, { feedback })
-  assert.deepEqual(homeRows(moved), [cheap, ['wait-direction-shop/orders', 'Fewer lost orders 2 to review'], others])
-  await moved.settle()
-  moved(CHEAP_AT)
-  await sends(moved, 'approve shop/cheap')
-  assert.deepEqual([homeRows(moved)[0], homeCount(moved)], [['wait-direction-shop/cheap', 'Cheaper <i>runs 3 to review'], more + 3])
+  const first = ['Gemini 2 Sign in', '[shop] Keep the old import command? Question', '[shop] Built B1 Used?', '[shop] Built B2 Used?', '[shop] Built B3 Used?']
+  const direction = '[shop] Cheaper <i>runs Direction'
+  const some = ['[shop] Take <b>H1 Result', '[shop] Take <b>M1 Result', '[shop] 3 more', '[shop] Take <b>A2 Result', '[shop] 1 more']
+  assert.deepEqual(homeRows(at), [...first, ...some, direction])
+  // Against the files: the sign-in and the question are of the Host, and the rest is counted here in what was written.
+  const held = JSON.parse(readFileSync(file, 'utf8')).filter(({ id }: any) => !/^[XI]|^A3/.test(id))
+  const directions = readdirSync(join(home, 'projects/shop/research/directions')).filter((name) => name === 'cheap.yml')
+  assert.deepEqual([held.length, directions.length, homeCount(at)], [10, 1, 13])
+  // A press on "more" opens the rest in the list, in their place.
+  pressRow(at, 'rest-direction-shop/orders')
+  pressRow(at, 'rest-other-shop')
+  const all = ['H1', 'M1', 'L1', 'V1', 'N1', 'A2', 'A1'].map((id) => `[shop] Take <b>${id} Result`)
+  assert.deepEqual([homeRows(at), homeCount(at)], [[...first, ...all, direction], 13])
+  assert.equal(new Set(waiting(at('#home')).map(({ id }) => id)).size, 13, 'each has an ID of its own')
+  // Exactly three have no such row.
+  put(
+    'shop/research/outcomes.yml',
+    proposed.filter(({ id }: any) => ['H1', 'M1', 'L1'].includes(id)),
+  )
+  assert.deepEqual(homeRows(await page(shown, { feedback })).slice(2, -1), all.slice(0, 3))
+  // Two with the same ID, which no press can name, are two rows, and each opens without a button.
+  put('shop/research/outcomes.yml', [late, late])
+  const twins = await page(shown, { feedback })
+  const same = waiting(twins()).filter(({ word }) => word === 'Used?')
+  assert.equal(new Set(same.map(({ id }) => id)).size, 2)
+  for (const { id } of same) assert.match(twins(openAt(id)), /<h1>Built B2<\/h1>(?![\s\S]*data-send)/)
+  // An insight alone waits for nobody. With a Project chosen only what is of it stands there.
   put('shop/research/outcomes.yml', [{ id: 'I1', topic: 'retries', kind: 'insight', what: 'Known', state: 'proposed', at: '2026-01-10' }])
-  assert.deepEqual(homeRows(await page(shown, { feedback })), [])
-  // With another Project chosen it is not there. What has no goal is called so there too.
-  manyResults(put)
-  at.press({ project: 'library' })
-  assert.deepEqual(homeRows(at), [])
-  put('library/research/outcomes.yml', [{ id: 'B1', topic: 'tax', kind: 'development', what: 'Known', state: 'proposed', at: '2026-01-10' }])
-  put('shop/research/directions/orders.yml', { title: 'Fewer lost orders', state: 'approved' })
-  assert.deepEqual(homeRows(await page(shown, { feedback }))[1], ['wait-other-library', 'Without a goal 1 to review'])
+  put('library/research/outcomes.yml', [built('L9', 'tax', '2026-01-10T08:00:00Z')])
+  const other = await page(shown, { feedback })
+  other.press({ project: 'library' })
+  assert.deepEqual(homeRows(other), ['Gemini 2 Sign in', '[library] Built L9 Used?'])
+  // Its goal is named, also where that is of the Project that is not shown.
+  assert.match(text(other(openAt('wait-result-library/tax/L9'))), /^Home Built L9 Fewer lost orders Development/)
   // Where some were not read, Home does not say that nothing waits.
   const none = (answer: any) => {
     quiet(answer)
@@ -2054,36 +2091,180 @@ test('where the presses that wait cannot be read, Home and the page of a Topic s
   rmSync(inbox, { recursive: true })
   symlinkSync(home, inbox)
   const [[now, there, other], elsewhere] = await told()
-  assert.match(now!, /2 to review/, 'the result that was answered waits again')
+  assert.match(now!, /Take <b>O2 Result/, 'the result that was answered waits again')
   assert.equal(now!.split(says).length, 2, now)
   assert.equal(there!.split(result).length, 2, there)
   assert.ok(!other!.includes('left out') && !elsewhere.includes(says), 'another Project')
 })
 
-test('on a computer the Accounts stand beside the list of Home where only rows of research wait, and an Account opens as a dialog there', async (t) => {
-  const { shown, feedback } = answering(t)
-  const calm = {
-    ...made((answer) => (quiet(answer), (answer.operator.signedOut.items = [])), {
-      workers: { result: { workers: [account('claude-code/1', 'headroom', usual(9, 38))] } as any },
-    }),
-    unknown: [],
-  }
-  const at = await page(Object.defineProperties(calm, Object.getOwnPropertyDescriptors({ learning: shown.learning, feedback: shown.feedback })), { feedback })
-  const columns = () => [/<div class="cols home([^"]*)">/.exec(at())![1], [...at().matchAll(/<div class="lane[^"]*" id="([^"]*)"/g)].map(([, id]) => id)]
+/** A view with the research of `shown`, read anew each time, and nothing else that waits. */
+const alone = (shown: any) =>
+  Object.defineProperties(
+    { ...made((answer) => (quiet(answer), (answer.operator.signedOut.items = [])), noAccounts), unknown: [] },
+    { learning: { enumerable: true, get: () => shown.learning }, feedback: { enumerable: true, get: () => shown.feedback } },
+  )
+
+test('a result and a direction are answered beside the list of Home with their buttons: the row stays with its new word until the next read, the next thing opens, and the second half of the press does nothing there', async (t) => {
+  const { shown, sent, feedback, put } = answering(t)
+  put('shop/research/outcomes.yml', [
+    built('B1', 'retries', '2026-01-09T08:00:00Z', { why: 'It <b>holds.', measure: 'Lost orders', level: 'low' }),
+    built('B2', 'retries'),
+    { id: 'P1', topic: 'retries', kind: 'operations', what: 'Set a limit. It is `low`.', state: 'proposed', at: '2026-01-10' },
+  ])
+  let answer: typeof feedback = feedback
+  const at = await page(shown, { feedback: (body: any) => answer(body) })
   at.turn(false)
-  assert.deepEqual(columns(), [' only', ['lane-list', 'lane-system']])
-  pressRow(at, 'quota-claude-code/1')
-  assert.deepEqual([at.dialog().open, columns()[0]], [true, ' only'])
-  at.dialog().close()
-  at.turn(true)
-  assert.deepEqual(columns(), ['', ['lane-list', 'lane-system']])
-  assert.equal(declared('.only>#lane-system', STYLE.slice(STYLE.indexOf(`@media ${WIDE}{`))), 'grid-column:auto;max-height:none;border-top:0')
-  // With a question it has the middle, and the Accounts stand below both.
-  Object.assign(calm, { asked: [{ project: 'shop', item: 'a', question: 'Newer?', recommend: 'Yes.', at: AT, pulls: [] }] })
+  const html = () => at.byId('view').innerHTML
+  const pane = () => seen(paneOf(html()))
+  const rows = (...words: string[]) => [
+    'Gemini 2 Sign in',
+    '[shop] Keep the old import command? Question',
+    ...['Built B1', 'Built B2', 'Set a limit', 'Cheaper <i>runs'].map((name, n) => `[shop] ${name} ${words[n]}`),
+  ]
+  const list = () => homeRows(at).map((line) => line.replace('> ', ''))
+  const open = ['Used?', 'Used?', 'Result', 'Direction']
+  assert.deepEqual([list(), homeCount(at)], [rows(...open), 6])
+  pressRow(at, 'wait-result-shop/retries/B1')
+  const buttons = 'Used Not used'
+  const says = ['[shop] Fewer lost orders', '## Built B1', 'Development, evidence low', 'It <b>holds.', 'Lost orders', 'Done', 'Open its topic', buttons]
+  assert.deepEqual(pane(), [...says, 'Without an answer it counts as not used on 16 January.'])
+  // The link opens its Topic at the result.
+  assert.match(html(), /href="#goals\?topic=shop\/retries" data-want="result-shop\/retries\/B1">/)
+  // A press that did not go through is told there, and nothing moves.
+  answer = async () => ({ status: 409, body: { refused: 'made-up refusal' } })
+  await sends(at, 'used shop/retries/B1')
+  assert.ok(pane().includes('! Made-up refusal'), pane().join('\n'))
+  assert.deepEqual([marked(at), list(), homeCount(at)], [['wait-result-shop/retries/B1'], rows(...open), 6])
+  answer = feedback
+  // The answer, and the second half of a double press on what then stands in its place.
+  const told = () => sent.map(({ outcome, direction, said, kind }) => [outcome ?? direction, said ?? kind])
+  pressRow(at, 'send-used shop/retries/B1')
+  await at.settle()
+  assert.deepEqual(marked(at), ['wait-result-shop/retries/B2'])
+  pressRow(at, 'send-used shop/retries/B2')
+  await at.settle()
+  assert.deepEqual(told(), [['B1', 'used']])
+  assert.deepEqual([list(), homeCount(at)], [rows('Used', 'Used?', 'Result', 'Direction'), 5])
+  assert.deepEqual(pane().slice(-2), [buttons, 'It is not known when it was done, so it waits until you answer.'])
+  await at.later()
+  await sends(at, 'unused shop/retries/B2')
+  // Its row has the first sentence, and its title all of it.
+  const limit = ['[shop] Fewer lost orders', '## Set a limit. It is low', 'Operations', 'Open its topic', 'Approve Later Drop']
+  assert.deepEqual(pane(), limit)
+  await sends(at, 'later shop/retries/P1')
+  assert.deepEqual(pane(), ['shop', '## Cheaper <i>runs', 'Pay less.', 'Open the goal', 'Approve Not now'])
+  await sends(at, 'pause shop/cheap')
+  assert.deepEqual(told().slice(1), [
+    ['B2', 'unused'],
+    ['P1', 'later'],
+    ['cheap', 'pause'],
+  ])
+  // After the last one the first that waits opens. What was answered opens again, and can be changed.
+  const done = rows('Used', 'Not used', 'Later', 'Paused')
+  assert.deepEqual([marked(at), list(), homeCount(at)], [['signin-gemini-website/2'], done, 2])
+  pressRow(at, 'wait-result-shop/retries/B2')
+  assert.deepEqual(pane().slice(-3), ['Not used', 'Open its topic', 'Change'])
+  // Another thing that was opened before the answer came stays open.
+  let give = () => {}
+  const held = new Promise<void>((resolve) => (give = resolve))
+  answer = async (body) => (await held, feedback(body))
+  pressRow(at, 'change-shop/retries/B2')
+  await at.later()
+  pressRow(at, 'send-used shop/retries/B2')
+  assert.match(pane().join(), /Sending…/)
+  pressRow(at, 'wait-result-shop/retries/P1')
+  give()
+  await at.settle()
+  assert.deepEqual([marked(at), list()], [['wait-result-shop/retries/P1'], rows('Used', 'Used', 'Later', 'Paused')])
+  // A press that was kept and whose answer was lost says so at its thing, which stays open with its new word.
+  answer = async (body) => (await feedback(body), Promise.reject(new TypeError('lost')))
+  pressRow(at, 'change-shop/retries/P1')
+  await at.later()
+  await sends(at, 'dropped shop/retries/P1')
+  put('shop/research/directions/late.yml', { title: 'Later runs', state: 'proposed' })
   at.press({ now: '1' })
   await at.settle()
+  pressRow(at, 'wait-direction-shop/late')
+  await sends(at, 'approve shop/late')
+  assert.deepEqual([marked(at), homeRows(at).at(-1)], [['wait-direction-shop/late'], '> [shop] Later runs Approved'])
+  assert.match(pane().join(), /It is not known whether this was kept: the dashboard did not answer/)
+  // The focus on the title of what opened stays there over a read, which takes all of them away.
+  assert.deepEqual(await at.refresh({ tagName: 'H2', dataset: {}, closest: (one: string) => (one === '.pane' ? {} : null) }), ['.pane h2'])
+  await at.settle()
+  assert.deepEqual([marked(at), list().length, homeCount(at)], [['signin-gemini-website/2'], 2, 2])
+})
+
+test('once the three results of a goal are answered those behind "more" open, and with nothing left the answered one stays open until the next read', async (t) => {
+  const { shown, feedback, put } = answering(t)
+  put('shop/research/directions/cheap.yml', { title: 'Cheaper', state: 'approved' })
+  put(
+    'shop/research/outcomes.yml',
+    [1, 2, 3, 4].map((n) => built(`B${n}`, 'retries', `2026-01-1${n}T08:00:00Z`)),
+  )
+  const at = await page(alone(shown), { feedback })
   at.turn(false)
-  assert.deepEqual([columns()[0], (columns()[1] as string[]).length], ['', 3])
+  assert.deepEqual([homeRows(at).at(-1), homeCount(at)], ['[shop] 1 more', 4])
+  // The first stands open without a press. Nor does what opens after it take the second half of a double one.
+  pressRow(at, 'send-used shop/retries/B1')
+  await at.settle()
+  await sends(at, 'used shop/retries/B2')
+  assert.deepEqual([marked(at), homeCount(at)], [['wait-result-shop/retries/B2'], 3])
+  for (const n of [2, 3]) await sends(at, `used shop/retries/B${n}`)
+  assert.deepEqual([marked(at), homeCount(at)], [['wait-result-shop/retries/B4'], 1])
+  await sends(at, 'used shop/retries/B4')
+  assert.match(text(at('#home')), /^Nothing waits for you Built B1 Used /)
+  assert.match(text(paneOf(at('#home'))), /Built B4 .* Used Open its topic Change$/)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(at('#home'), /<div class="cols home idle">/)
+})
+
+test('a built result leaves Home at the moment from which it counts as not used, also in a view that was read before', async (t) => {
+  const { shown, put } = answering(t)
+  put('shop/research/outcomes.yml', [built('B1', 'retries', '2026-01-08T09:00:30Z')])
+  const at = await page(shown)
+  assert.match(homeRows(at).join(), /Built B1 Used\?/)
+  at.passTo('2026-01-15T09:00:31.000Z')
+  assert.doesNotMatch(homeRows(at).join(), /Built B1/)
+  assert.match(text(at(topicAt('shop', 'retries'))), /Built B1 Not used/)
+})
+
+test('on a phone each row of Home opens a page of its own, the way back is to the same place of the list, and an answer opens the next thing there without a step in the history', async (t) => {
+  const { shown, feedback, put } = answering(t)
+  put('shop/research/outcomes.yml', [built('B1', 'retries', '2026-01-09T08:00:00Z'), built('B2', 'retries', '2026-01-10T08:00:00Z')])
+  const at = await page(shown, { feedback, hash: '#home' })
+  at.turn(true, 390)
+  const [b1, b2] = ['B1', 'B2'].map((id) => `wait-result-shop/retries/${id}`) as [string, string]
+  const focused: string[] = []
+  at.byId(b1).focus = () => void focused.push(b1)
+  at.scrolled(740)
+  pressRow(at, b1)
+  assert.equal(at.location.hash, openAt(b1))
+  const on = (n: number, day: number) => [
+    ...['Home', `# Built B${n}`, '== What was chosen', '[shop] Fewer lost orders', 'Development', 'Done', 'Open its topic', 'Used Not used'],
+    `Without an answer it counts as not used on ${day} January.`,
+  ]
+  assert.deepEqual([seen(at.byId('view').innerHTML), at.scrolledTo()], [on(1, 16), 0])
+  at.scrolled(90)
+  at.history.back()
+  assert.deepEqual([at.location.hash, at.scrolledTo(), focused], ['#home', 740, [b1]])
+  pressRow(at, b1)
+  at.scrolled(90)
+  await sends(at, 'used shop/retries/B1')
+  assert.deepEqual([at.location.hash, seen(at.byId('view').innerHTML), at.scrolledTo()], [openAt(b2), on(2, 17), 0])
+  // Back is the list, where the answered row stands with its word.
+  at.history.back()
+  assert.deepEqual([at.location.hash, at.scrolledTo()], ['#home', 740])
+  assert.match(homeRows(at).join(), /Built B1 Used,\[shop\] Built B2 Used\?/)
+  // An address of what is not there any more shows the list.
+  for (const gone of [openAt('wait-result-shop/retries/gone'), '#home?open=%']) assert.match(at(gone), /^<h1>\d things for you/)
+  // The last answer leads back to the list.
+  const last = await page(alone(shown), { feedback, hash: openAt(b2) })
+  await sends(last, 'used shop/retries/B2')
+  assert.equal(last.location.hash, openAt('wait-direction-shop/cheap'))
+  await sends(last, 'approve shop/cheap')
+  assert.equal(last.location.hash, '#home')
+  assert.match(text(last.byId('view').innerHTML), /^Nothing waits for you Built B2 Used Cheaper <i>runs Approved Accounts/)
 })
 
 test('a direction has "For you" above its Topics and its tasks, with the results of all of them that wait, the best evidence first and an insight last; the number in the list and on Home follows an answer', async (t) => {
@@ -2105,7 +2286,8 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   await sends(at, 'later shop/retries/L1')
   await sends(at, 'used shop/retries/I1')
   assert.match(row(), /Fewer lost orders 3 for you/)
-  assert.equal(homeRows(at)[1]![1], 'Fewer lost orders 3 to review')
+  const home = homeRows(at).join()
+  assert.ok(home.includes('M1 Result') && !/H1|L1|I1/.test(home), home)
   // What has no goal has it too.
   at(otherAt('shop'))
   assert.deepEqual(cameIds(at), ['A2', 'A1', 'A3'])
@@ -2245,6 +2427,7 @@ test('without the setting Goals has no button and no field, and still says what 
   for (const hash of ['#goals', CHEAP_AT, ORDERS_AT, topicAt('shop', 'retries')]) assert.doesNotMatch(at(hash), /<textarea|data-(?:send|change|begin)=/, hash)
   assert.match(text(at(ORDERS_AT)), /Feedback Keep it small/)
   assert.match(at(), /id="wait-direction-shop\/cheap"/)
+  assert.doesNotMatch(at(openAt('wait-direction-shop/cheap')) + at(openAt('wait-result-shop/retries/O2')), /<textarea|data-(?:send|change)=/)
 })
 
 test('a press that the server refused or did not answer says so at its thing and keeps the text, what is typed stays through a new view, and a second press while one is on its way sends nothing', async (t) => {
@@ -3026,14 +3209,13 @@ test('what could not be read reads "not known", never none and never 0, with why
       `
       # 2 things for you
       == What waits for you
-      > [shop] Keep the old import command? Recommended: Yes 20 min ago
-      Sign in Gemini 2 6 h ago
+      > Gemini 2 Sign in
+      [shop] Keep the old import command? Question
       == What was chosen
-      shop
-      ## Keep the old import command?
-      Asked 20 min ago
-      Recommended: Yes.
-      You answer in your chat with the Coordinator.
+      ## Sign in Gemini 2
+      Signed out, seen 6 h ago
+      gemini-website/2
+      The Accounts are not known.
       == Quota and release
       ## Accounts
       Release aaaaaaa
@@ -3081,14 +3263,13 @@ test('what could not be read reads "not known", never none and never 0, with why
       `
       # 2 things for you
       == What waits for you
-      > [shop] Keep the old import command? Recommended: Yes 20 min ago
-      Sign in Gemini 2 6 h ago
+      > Gemini 2 Sign in
+      [shop] Keep the old import command? Question
       == What was chosen
-      shop
-      ## Keep the old import command?
-      Asked 20 min ago
-      Recommended: Yes.
-      You answer in your chat with the Coordinator.
+      ## Sign in Gemini 2
+      Signed out, seen 6 h ago
+      gemini-website/2
+      The Accounts are not known.
       == Quota and release
       ## Accounts
       Release aaaaaaa
@@ -5006,7 +5187,7 @@ test('a pull request that passes the gate and waits for its merge stands in the 
   const link = `<a href="${PULL}">PR 41</a>`
   const [asked] = sheets(at)
   assert.ok(asked!.includes(link), asked)
-  assert.deepEqual(asked!.match(/<button[^>]*>/g), ['<button class="round" data-close="1" aria-label="Close">'])
+  assert.equal(asked!.match(/<button[^>]*>/g), null)
   // Nothing else of the page knows the way to a merge; that a direction of research is approved is a word of its file. The file with
   // the answers of Research approves these, and knows no pull request.
   const files = (kept: (file: string) => boolean) =>
@@ -5036,10 +5217,8 @@ test('closing a dialog puts the focus on what opened it, also with a new view in
     at.dialog().close()
     assert.deepEqual(focused, [selector])
   }
-  for (const id of [...waitingIds(at), 'quota-codex/1']) {
-    pressRow(at, id)
-    await close(`#${plain(id)}`)
-  }
+  pressRow(at, 'quota-codex/1')
+  await close('#quota-codex/1')
   at.go(topicAt('shop', ''))
   pressRow(at, 'answer-w-0000000000000005')
   await close('#answer-w-0000000000000005')
@@ -5847,8 +6026,8 @@ test('the dialog of a website Account takes a pasted login in one field, which n
   assert.match(text(at.dialog().innerHTML), /New sign-in saved at 09:00/)
   assert.match(text(at()), /^1 thing for you/)
   assert.deepEqual(
-    waiting(at()).map(({ sign }) => sign),
-    ['codex/1'],
+    waiting(at()).map(({ id }) => id),
+    ['signin-codex/1'],
   )
 })
 
@@ -6172,8 +6351,7 @@ test('the ID of a Work in the text of a question, a task or an answer reads "a W
     { whole: async () => ({ body: { text: `Of the answer ${said}.` } }) },
   )
   const [sheet] = sheets(at)
-  assert.ok(text(sheet!).startsWith(`shop Shall a Work be repaired? Asked 2 h ago Recommended: yes, ${words}. You answer`), text(sheet!))
-  at.dialog().close()
+  assert.ok(text(sheet!).startsWith(`Home Shall a Work be repaired? shop Asked 2 h ago Recommended: yes, ${words}. You answer`), text(sheet!))
   assert.ok(!at(otherAt('shop')).includes(id))
   at.go('#goals?task=shop/t')
   assert.match(text(taskOf(at)), /^shop Look at a Work once To do 1 Work runs\. Mend what a Work left\. /)
@@ -6203,12 +6381,11 @@ test('a press of the pointer takes the ring of focus away, and a key that moves 
 })
 
 /** The IDs of the rows of Home that wait, in their order. */
-const waitingIds = (at: Awaited<ReturnType<typeof page>>) =>
-  [...at.byId('view').innerHTML.matchAll(/<button class="it" id="([^"]*)" data-(?:wait|sign)=/g)].map(([, id]) => id!)
+const waitingIds = (at: Awaited<ReturnType<typeof page>>) => waiting(at.byId('view').innerHTML).map(({ id }) => id)
 /** Follow the link, or press the button, of this ID in what is seen of Home, as a browser does. */
 const pressRow = (at: Awaited<ReturnType<typeof page>>, id: string) => {
   const html = at.byId('view').innerHTML
-  const [, kind, tag] = [...html.matchAll(/<(a|button) ([^>]*)>/g)].find(([, , tag]) => tag!.includes(`id="${id}"`)) ?? assert.fail(`no row ${id}`)
+  const [, kind, tag] = [...html.matchAll(/<(a|button) ([^>]*)>/g)].find(([, , tag]) => plain(tag!).includes(`id="${id}"`)) ?? assert.fail(`no row ${id}`)
   const dataset = Object.fromEntries([...tag!.matchAll(/ data-(\w+)="([^"]*)"/g)].map(([, name, value]) => [name, plain(value!)]))
   const href = / href="([^"]*)"/.exec(tag!)?.[1]
   at.emit('click', {
@@ -6220,6 +6397,7 @@ const pressRow = (at: Awaited<ReturnType<typeof page>>, id: string) => {
 /** The IDs of the rows of Home that are marked as what stands beside them. */
 const marked = (at: Awaited<ReturnType<typeof page>>) =>
   [...at.byId('view').innerHTML.matchAll(/<(?:a|button) ([^>]*)aria-current="true"/g)].map(([, tag]) => / ?id="([^"]*)"/.exec(tag!)![1]!)
+const CHAT = 'You answer in your chat with the Coordinator.'
 /** A Home with something in each group. */
 const busy = (change: (answer: any) => void = () => {}, more: Partial<Answers> = {}) =>
   made(
@@ -6274,14 +6452,14 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
   const list = `
     # 8 things for you
     == What waits for you
-    > [attic] Which? Recommended: Yes 3 days ago
-    [shop] Merge the two? Recommended: Yes 4 h ago
-    [shop] Merge PR 41? Recommended: Yes 3 h ago
-    [shop] Raise the limit of the export <b>now</b>? Recommended: Yes, by half 2 h ago
-    Sign in Codex 2 6 h ago
-    Sign in Muse 1
-    Sign in Night work
-    Sign in Example website 3
+    > Codex 2 Sign in
+    Muse 1 Sign in
+    Night work Sign in
+    Example website 3 Sign in
+    [attic] Which? Question
+    [shop] Merge the two? Question
+    [shop] Merge PR 41? Question
+    [shop] Raise the limit of the export <b>now</b>? Question
   `
   // One without a Project keeps the room of the dot, which says nothing.
   assert.equal(occurrences('"><i class="dot"></i><span>', at()), 4)
@@ -6296,101 +6474,16 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
     ### Muse
     Muse 1 ! Signed out
   `
-  // Each row with what its dialog says; beside the list a question reads the same, and of a sign-in the pane has its own words.
-  const opened: [phone: string, wide?: string][] = [
-    [
-      `
-      attic
-      ## Which?
-      Asked 3 days ago
-      Recommended: Yes.
-      1. Delete it.
-      2. Keep it.
-      PR 7 state not known
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## Merge the two?
-      Asked 4 h ago
-      Recommended: Yes.
-      Pull 42
-      example/shop PR 42
-      example/shop PR 43 merged
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## Merge PR 41 ?
-      Asked 3 h ago
-      Recommended: Yes.
-      Pull 41
-      example/shop PR 41
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## Raise the limit of the export <b>now</b>?
-      Asked 2 h ago
-      Recommended: yes, by half.
-      It was measured twice.
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      ## Codex 2
-      codex/2
-      ! Signed out, seen 6 h ago
-    `,
-      `
-      ## Sign in Codex 2
-      Signed out, seen 6 h ago
-      codex/2
-    `,
-    ],
-    [
-      `
-      ## Muse 1
-      muse-website/1
-      ! Signed out
-    `,
-      `
-      ## Sign in Muse 1
-      Signed out
-      muse-website/1
-    `,
-    ],
-    [
-      `
-      ## Night work
-      gemini-website/2
-      ! Signed out
-    `,
-      `
-      ## Sign in Night work
-      Signed out
-      gemini-website/2
-    `,
-    ],
-    [
-      `
-      ## Example website 3
-      example-website/3
-      ! Signed out
-    `,
-      `
-      ## Sign in Example website 3
-      Signed out
-      example-website/3
-    `,
-    ],
+  // What each row opens: whose it is, its name, when it began, and the rest.
+  const opened: [who: string, name: string, when: string, rest: string[]][] = [
+    ['', 'Sign in Codex 2', 'Signed out, seen 6 h ago', ['codex/2']],
+    ['', 'Sign in Muse 1', 'Signed out', ['muse-website/1']],
+    ['', 'Sign in Night work', 'Signed out', ['gemini-website/2']],
+    ['', 'Sign in Example website 3', 'Signed out', ['example-website/3']],
+    ['attic', 'Which?', 'Asked 3 days ago', ['Recommended: Yes.', '1. Delete it.', '2. Keep it.', 'PR 7 state not known', CHAT]],
+    ['shop', 'Merge the two?', 'Asked 4 h ago', ['Recommended: Yes.', 'Pull 42', 'example/shop PR 42', 'example/shop PR 43 merged', CHAT]],
+    ['shop', 'Merge PR 41 ?', 'Asked 3 h ago', ['Recommended: Yes.', 'Pull 41', 'example/shop PR 41', CHAT]],
+    ['shop', 'Raise the limit of the export <b>now</b>?', 'Asked 2 h ago', ['Recommended: yes, by half.', 'It was measured twice.', CHAT]],
   ]
   const ids = waitingIds(at)
   assert.equal(new Set(ids).size, opened.length)
@@ -6402,16 +6495,27 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
     // The first that waits is the chosen one, where one is.
     reads(parts[0]! + parts[1]!, wide ? list : list.replace('> ', ''), `${width}`)
     reads(parts.at(-1)!, system, `${width}`)
-    for (const [n, [phone, pane = phone]] of opened.entries()) {
+    for (const [n, [who, name, when, rest]] of opened.entries()) {
       pressRow(at, ids[n]!)
       await at.settle()
-      assert.equal(at.dialog().open, !wide, `${ids[n]} at ${width}`)
-      assert.deepEqual(marked(at), wide ? [ids[n]] : [], `${ids[n]} at ${width}`)
-      reads(wide ? paneOf(at.byId('view').innerHTML) : at.dialog().innerHTML, wide ? pane : phone, `${ids[n]} at ${width}`)
-      at.dialog().close()
+      assert.equal(at.dialog().open, false, `${ids[n]} at ${width}`)
+      const html = at.byId('view').innerHTML
+      const lines = (...all: string[]) => all.filter(Boolean).join('\n')
+      // Beside the list, or a page of its own with the way back.
+      if (wide) {
+        assert.deepEqual(marked(at).map(plain), [ids[n]], `${ids[n]} at ${width}`)
+        reads(paneOf(html), lines(who, `## ${name}`, when, ...rest), `${ids[n]} at ${width}`)
+      } else {
+        assert.equal(at.location.hash, openAt(ids[n]!))
+        reads(html, lines('Home', `# ${name}`, '== What was chosen', who, when, ...rest), `${ids[n]} at ${width}`)
+        assert.match(html, /^<p class="back"><a class="rep" href="#home">/)
+        assert.equal(at.byId('pj').innerHTML, '', 'the page names its Project itself')
+        at.history.back()
+        reads(at.byId('view').innerHTML.split('<div class="lane" id="lane-system"')[0]!, list.replace('> ', ''), 'back')
+      }
     }
     pressRow(at, ids[0]!)
-    at.dialog().close()
+    at.go('#home')
   }
   // Home and Refresh ask for the view alone.
   at.press({ now: '1' })
@@ -6478,13 +6582,13 @@ test('what stands beside the list of Home stays there over a read, also where a 
     assert.equal(/^#+ (.*)$/m.exec(seen(paneOf(at.byId('view').innerHTML)).join('\n'))![1], says)
     assert.equal(marked(at).length, 1)
   }
-  await read({}, 'Raise the limit?')
-  await read(view([older, newer]), 'Raise the limit?')
-  await read(view([newer]), 'Paint it?')
+  await read(view([newer], false), 'Paint it?')
+  await read(view([older, newer]), 'Paint it?')
+  await read(view([older]), 'Sign in Codex 2')
   // One that was pressed too.
-  pressRow(at, 'signin-codex/2')
-  await read(view([older, newer]), 'Sign in Codex 2')
-  await read(view([older, newer], false), 'Paint it?')
+  pressRow(at, waitingIds(at)[1]!)
+  await read(view([older, newer]), 'Raise the limit?')
+  await read(view([newer], false), 'Paint it?')
 })
 
 test('a press on an Account of Home opens it beside the list, with its row marked, and it stays there over a read until it is gone; on a phone and with an empty list it opens as a dialog', async () => {

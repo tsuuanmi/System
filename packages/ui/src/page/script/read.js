@@ -15,6 +15,13 @@ const LONG = 9e4,
     ]).finally(() => clearTimeout(t))
   }
 
+// A read that the operator or the clock asks for, unlike the one that follows a press: what was answered on Home leaves the list with it.
+let renews = false
+const anew = (...how) => {
+  renews = true
+  return load(...how)
+}
+
 // Only the answer to the latest request is drawn. A window that is seen asks again soon while the server reads. Such an answer
 // with nothing new draws nothing.
 const load = async (refresh, again, opened) => {
@@ -41,8 +48,12 @@ const load = async (refresh, again, opened) => {
     next = { ...D, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
   }
   if (mine !== asking) return
-  const same = again && JSON.stringify(next) === JSON.stringify(D)
+  const same = again && !renews && JSON.stringify(next) === JSON.stringify(D)
   D = next
+  if (renews && !lost) {
+    renews = false
+    S.answered.clear()
+  }
   inflight = reading = false
   // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
   if (fresh) {

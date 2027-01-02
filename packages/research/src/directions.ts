@@ -138,7 +138,8 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
         seen: seenOf(one),
       }
     }),
-    ...research.results.map((one) => ({
+    // The moment from which one counts as not used is for the page alone.
+    ...research.results.map(({ unusedFrom: _, ...one }) => ({
       ...one,
       // As the page counts them: an insight can be answered and waits for nobody.
       ...(one.state === 'proposed' && ['development', 'operations'].includes(one.kind) ? { waits: true as const } : {}),
