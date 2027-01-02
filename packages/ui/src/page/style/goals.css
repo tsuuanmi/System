@@ -1,18 +1,28 @@
-/* The page Work: a goal over its Topics, which begin where its name does, as what the fold of the others holds. */
+/* The page Work: a goal is the heading of its Topics, and every row begins at the same edge. */
 .goal {
-  margin-top: var(--s4);
+  margin-bottom: 0;
   color: var(--ink);
   font-size: var(--body);
 }
 .goal .t {
   font-weight: var(--strong);
 }
+.goal .it > span:first-of-type {
+  display: flex;
+  column-gap: var(--s4);
+  align-items: baseline;
+}
+.goal .it .d {
+  flex: none;
+}
+#research,
+#topics-other,
+#topics-unknown {
+  margin-top: var(--s6);
+}
 
 #lane-goals > section:first-child > h2 {
   margin-top: var(--s2);
-}
-.under > .empty {
-  padding: var(--s2) 0;
 }
 
 /* An opened goal: how far it is, a line for each thing. */

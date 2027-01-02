@@ -27,11 +27,11 @@ const stillOpen = (t) =>
       stillOpen(t).some((p) => a.pulls.some((x) => x.number === p.number && x.repository?.toLowerCase() === p.repository.toLowerCase()))),
   waitsFor = (t) => D.asked.some((a) => asksOn(a, t))
 
-// The step of a running Work and for how long it runs, or without a step for how long the Work does; that of a task of which one runs; and
+// The step of a running Work and for how long it runs, or where that is not known for how long the Work does; that of a task of which one runs; and
 // whether the last Work of a task failed, which without its Works the reason begins with.
 const stepAt = (w) => {
     const word = w?.atCheck ? 'At the Check' : w?.step ? stepName(w.step) : w?.waiting ? 'Waiting' : 'Running',
-      since = w?.step ? w.stepSince : w?.since
+      since = w?.stepSince ?? w?.since
     return [word, since && ago(since)]
   },
   stepOf = (t) => {
@@ -108,7 +108,7 @@ const realTasks = () => {
     return (w?.step ? stepAt(w) : ['Asking', ago(q.at)]).filter(Boolean).join(', ')
   }
 
-// The groups, in the order of the page; those done are behind one row. Of each it shows 8, and the rest on a press.
+// The groups, in the order of the page; those done are behind one row, which has them all. Of each other it shows 8, and the rest on a press.
 const MOST = 8,
   GROUPS = { run: 'Running', fail: 'Failed', wait: 'Waiting', next: 'Next', unknown: 'State not known', done: 'Done' },
   COLOURS = { run: 'runs', fail: 'failed' }
@@ -153,11 +153,12 @@ const taskGroups = (goals, row) => {
       at = rows.findIndex((x) => x.id === row)
     if (!count) return ''
     if (at >= MOST) S.more[k] = true
+    const most = done || S.more[k] ? rows.length : MOST
     if (at >= 0) opensAt(k, row)
     const html = `<section id="col-${k}">${done ? '' : `<h2>${name}<span class="on">${count}</span></h2>`}${rows
-      .slice(0, S.more[k] ? rows.length : MOST)
+      .slice(0, most)
       .map((x) => card(x, x.id === row))
-      .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${
+      .join('')}${moreOf(k, rows.length - most)}${
       done && early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''
     }</section>`
     return done ? fold(k, `${count} done`, html) : html

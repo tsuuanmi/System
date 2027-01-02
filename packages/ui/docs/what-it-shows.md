@@ -38,7 +38,7 @@ The Accounts stand below what waits, in the same column, each in one line: its n
 
 ## Work
 
-The page begins with the tasks of all Projects that are shown, each once, under what it does now. Below them **Research, by goal** has each goal, a [direction of research](../../research/docs/directions.md), with its Topics.
+The page begins with the tasks of all Projects that are shown, each once, under what it does now. Below them stands the research: each goal, a [direction of research](../../research/docs/directions.md), is the heading of its Topics, as "Research" and its name, and a press opens it. Every row begins at the same left edge.
 
 | Group | What stands there | What its row says |
 | --- | --- | --- |
@@ -50,13 +50,13 @@ The page begins with the tasks of all Projects that are shown, each once, under 
 | **Done** | One row with their number, which opens to them, the newest first | The day |
 
 - **Of two that hold** the upper one counts, but a task that is done is under **Done** unless a Work of it runs, and a question to you counts before a failure.
-- A group shows eight rows, and the rest on a press. What waits for you stands first under **Waiting**. An empty group is not there.
+- A group shows eight rows, and the rest on a press. **Done** opens to all of its rows. What waits for you stands first under **Waiting**. An empty group is not there.
 - **The small line below a name** is the goal that the item names, also one of another Project, or for a question its Topic. `todo.list` gives that goal, `status` does not.
-- **For how long** is counted from the first try of the step that runs. Where only the Work is known, it is counted from its start.
+- **For how long** is counted from the first try of the step that runs. Where that is not known, as of a Work that was not read one by one, it is counted from the start of the Work.
 - **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. The paused goals stand last.
 - **The other Topics,** those of no goal or of one that is not shown, are behind one row with their number. Those whose goal may be in a file that was not read have a row of their own, "3 topics, goal not known".
 - **A Topic says** what is wrong with it, else the first of these that holds: "Asking 2", "Questions not read", "2 parts missing" or "Complete", "New today", and when its first answers come. Without any it has the day of its report or of its newest answer, else "Rests", "Paused" or "No schedule".
-- **An opened goal** has its state and its purpose, and then how many points of its outlines are answered, how many results came of it, and its tasks by their group. The number of results that wait for you leads to the first of them on Home. [Pause and Approve](answer-research.md) are the only buttons there, and a proposed goal leads to Home.
+- **An opened goal** has its state and its purpose, and then how many points of its outlines are answered, how many results came of it, and its tasks by their group. Below stands under **Feedback** what a session told it, the newest first. The number of results that wait for you leads to the first of them on Home. [Pause and Approve](answer-research.md) are the only buttons there, and a proposed goal leads to Home.
 - **On a computer** what was pressed opens beside the list, and its row is marked. An address of it opens the group or the row that holds it too. When a reading moves the row, such as to those done, it stays marked, and in view if it was. **In one column** it is a page of its own, with a way back.
 - A task that is opened again is read again.
 - Without `schedules` the page does not read the goals, and says so.
@@ -69,13 +69,17 @@ Under **Asked now**, **Paused** means that each Schedule with a Question of the 
 
 ### A task
 
-- **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
-- **A tick in Evidence** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)). It is no Verdict of a Check. The newest `met` or `not-met` counts, also against the writer, and a later `unknown` does not replace it. Opened, the criterion names the commit that was read, which can be older than the change.
-- **Writer:** stands before what only the writer's report says, such as "Writer: met". Where no reader said `met` or `not-met` of any criterion, the heading says "the writer's word" and counts none as met. A line of How it went that counts criteria begins with "says": that is the word of the step's own Worker.
+- **An opened task** has its state and its goal, and then **Why**, **What changed**, **How it went** with a line for each step, and **Asked for** with a line for each criterion, those that are not shown first. None of these lines opens. Why a step failed, and why a criterion is not shown, stands below its line. A goal whose file the page does not have reads "Goal not known". Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
+- **Details** is one row below them. It opens to the rest as text: of each step its model, its tokens, its tries and what its Worker said, and of each criterion the evidence. Of a text that begins above it has only what follows, so a criterion whose whole evidence stands above is not there.
+- **Of several changes** one is shown: the one that runs, else that of the newest Work. Each other one is a line below it with its pull request, its state and its day, one with an open pull request first. A press shows that one in its place, with its time and cost.
+- **"Shown"** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)), and "Not shown" that it said `not-met`. It is no Verdict of a Check. The newest of the two counts, also against the writer, and a later `unknown` does not replace it. The details name the commit that was read, which can be older than the change.
+- **Writer:** stands before what only the writer's report says, such as "Writer: shown". Where no reader said `met` or `not-met` of any criterion, the heading says "the writer's word" and counts none as shown.
+- **"Not known"** stands at a criterion that is left to the Check, or of which no report and no reader that was read said anything.
+- A line of How it went that counts criteria begins with "says": that is the word of the step's own Worker.
 
 ### Files that are read
 
-What Work shows of research comes from files in `projects/<project>/research/` of the Host home. A program outside the Host writes them, and the Host in [the Projects given to it](../../research/README.md#contract); the page changes none of them: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list and at the goal: "2+ topics" where there may be more, "not known" in place of a number, and why. Where the list of a Project was not read whole, each goal says that a task may be missing. Fields that are not shown, such as `private` of a direction, are not given to the page.
+What Work shows of research comes from files in `projects/<project>/research/` of the Host home. A program outside the Host writes them, and the Host in [the Projects given to it](../../research/README.md#contract); the page changes none of them: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list and at the goal: "2+ topics" at the goal where there may be more, "not known" in place of a number, and why. Where the list of a Project was not read whole, each goal says that a task may be missing. Fields that are not shown, such as `private` of a direction, are not given to the page.
 
 ## Operations
 
@@ -104,6 +108,6 @@ The page says in one sentence how many things are off. Below it stand two lists,
 
 ### A product
 
-A product has its limits, those that are missed first, and below them its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
+A product has its limits, each on a line with its value and what it may be, those that are missed first. A missed one leads to its own page, as in **Look at**: what is counted and the last days stand there. Why one is not known stands below it. Below the limits stand its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
 
 A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and **Limits** says why.

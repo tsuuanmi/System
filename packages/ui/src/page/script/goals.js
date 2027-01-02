@@ -1,4 +1,4 @@
-// The page Work: the tasks by what they do now, below them the goals with their Topics, and what is opened from there.
+// The page Work: the tasks by what they do now, below them each goal over its Topics, and what is opened from there.
 
 const newest = (a, b) => !a.id - !b.id || b.at - a.at || a.title.localeCompare(b.title)
 
@@ -88,12 +88,16 @@ const unlisted = () =>
   // Whether a goal that is shown may be in a file that was not read.
   mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
-// The goals, each with its Topics below it, then in one row those of no goal. `row` is the ID of the row that is open, or of the row that the
+// The goals, each the heading of its Topics, then in one row those of no goal. Every row begins at the same edge. `row` is the ID of the row that is open, or of the row that the
 // address names; the one that holds it is opened then.
 const LOOSE = {
   other: (c) => `${c} other ${c === '1' ? 'topic' : 'topics'}`,
   unknown: (c) => `${c} ${c === '1' ? 'topic' : 'topics'}, goal not known`,
 }
+const leftSays = (x) =>
+  x.left
+    ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
+    : ''
 const researchList = ({ goals, loose }, row) => {
   const all = [...goals.flatMap((x) => x.topics), ...loose.other, ...loose.unknown],
     { refused, more } = studied(),
@@ -103,13 +107,14 @@ const researchList = ({ goals, loose }, row) => {
     rows = (L) => L.map((t) => topicRow(t, 'topic-' + t.key === row)).join(''),
     word = { approved: '', proposed: 'Proposed', paused: 'Paused', unknown: 'State not known' }
   if (goals.some((x) => x.topics.some((t) => 'topic-' + t.key === row))) S.part = ''
-  return `<section><h2>Research, by goal</h2>${newButton()}${startingRows()}${
+  return `<section id="research">${goals.length ? '' : '<h2>Research</h2>'}${newButton()}${startingRows()}${
     goals
       .map(
         (x) =>
-          `<h3 class="goal">${linkRow(x.row, x.to, x.project, x.title, ['', word[x.state]], x.row === row)}</h3><div class="under">${
+          // What the opened goal says beside the list is not said here too.
+          `<h2 class="goal">${linkRow(x.row, x.to, x.project, x.title, ['', word[x.state]], x.row === row, '', 'Research')}</h2>${
             rows(x.topics) || none(lacks(x) ? 'Topics not known.' : 'No topic yet.')
-          }</div>`,
+          }${x.row === row ? '' : leftSays(x)}`,
       )
       .join('') || (D.learning ? none([...refused, ...more].some(mayGoal) ? 'Goals not known.' : 'No goal yet.') : '')
   }${Object.entries(loose)
@@ -117,7 +122,7 @@ const researchList = ({ goals, loose }, row) => {
       if (!L.length) return ''
       const id = 'topics-' + k
       if (row === id || L.some((t) => 'topic-' + t.key === row)) opensAt(id, row)
-      return `<div id="${id}" tabindex="-1">${fold(id, LOOSE[k](L.length + (unread ? '+' : '')), `<div class="under">${rows(L)}</div>`)}</div>`
+      return `<div id="${id}" tabindex="-1">${fold(id, LOOSE[k](L.length + (unread ? '+' : '')), rows(L))}</div>`
     })
     .join('')}</section>`
 }
@@ -130,7 +135,7 @@ const workList = (all, row, told = '') => {
   )}</div>`
 }
 
-// An opened goal: its Project and state, its purpose and the one press on it, then how far its research is, what came of it and its tasks. What
+// An opened goal: its Project and state, its purpose and the one press on it, then how far its research is, what came of it, its tasks and what it was told. What
 // was not read is no 0, and a number that may be too low has "+". Nothing else is answered there: what waits stands on Home.
 const sumLine = (name, L) => `<p class="gap"><b>${name}:</b> ${L.filter(Boolean).join(', ')}</p>`
 const goalHtml = (x) => {
@@ -169,6 +174,11 @@ const goalHtml = (x) => {
       return c && `${c} ${name.toLowerCase()}`
     }),
     missing = goalless(),
+    // What a session told it, the newest first: there is no field for more.
+    told0 = [...(x.feedback || [])]
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .map((f) => factRow(asText(f.text), dayOf(f.at)))
+      .join(''),
     says = {
       approved: x.approved ? 'approved ' + dayOf(x.approved) : 'approved',
       proposed: 'proposed',
@@ -179,11 +189,7 @@ const goalHtml = (x) => {
     x.state === 'proposed' ? leadsTo(homeTo({ id: 'wait-' + x.row }), 'Answer it on Home') : directionButtons(x)
   }<div class="sums">${sumLine('Research', research)}${sumLine('Results', results)}${
     stands.length || missing ? sumLine('Tasks', stands.length ? tasks : ['not known']) : ''
-  }</div><div class="gap">${
-    x.left
-      ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
-      : ''
-  }${unreadIn(x.topics, (f) => f.project === x.project && !(f.part ?? f.file ?? '').startsWith(GOALS), true)}${missing}</div>`
+  }</div><div class="gap">${leftSays(x)}${unreadIn(x.topics, (f) => f.project === x.project && !(f.part ?? f.file ?? '').startsWith(GOALS), true)}${missing}</div>${told0 && headedBy(wide() ? 'h3' : 'h2', 'Feedback', told0)}`
 }
 
 // The way back to what something was opened from, above a page or in a pane.

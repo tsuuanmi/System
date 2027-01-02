@@ -34,11 +34,4 @@
   .toc button {
     min-height: 44px;
   }
-
-  .work details summary {
-    padding: var(--s5) 0;
-  }
-  .steps details > summary {
-    padding-block: var(--s5);
-  }
 }

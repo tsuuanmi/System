@@ -150,8 +150,7 @@ textarea:disabled {
 }
 /* One that stands as close to the next as the Accounts do. */
 .q,
-.near,
-:where(.under) > .it {
+.near {
   min-height: 26px;
   padding-block: var(--s2);
 }
@@ -209,29 +208,8 @@ textarea:disabled {
 .task {
   overflow-wrap: anywhere;
 }
-.work {
-  margin-top: 0;
-}
-.work > summary {
-  color: var(--ink);
-}
-.work ol,
-.work ul {
-  margin: var(--s2) 0;
-  padding-left: var(--s6);
-}
-.work li {
-  margin: var(--s3) 0;
-  overflow-wrap: anywhere;
-}
-.work details {
-  margin-top: var(--s1);
-}
-.work details summary {
-  padding: var(--s2) 0;
-}
-/* The steps of a Work, from the first to the last: each a line with its name, what came of it, its time and its cost, which opens to the rest. */
-ol.steps {
+/* The steps of a Work, from the first to the last: each a line with its name, what came of it, its time and its cost. None opens. */
+.steps {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -239,13 +217,13 @@ ol.steps {
 .steps > li {
   margin: 0;
 }
-.steps .line {
+:is(.steps, .rest) .line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(4.5rem, auto) minmax(3.6rem, auto);
   gap: var(--s5);
   align-items: baseline;
 }
-.steps .line > :first-child {
+:is(.steps, .rest) .line > :first-child:not(.need) {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--s4);
@@ -254,7 +232,7 @@ ol.steps {
 .steps > li > .line {
   padding: var(--s3) 0;
 }
-.steps .st {
+:is(.steps, .rest) .st {
   font-size: var(--small);
   white-space: normal;
 }
@@ -262,64 +240,33 @@ ol.steps {
   font-size: var(--body);
   white-space: nowrap;
 }
-.steps details {
-  margin: 0;
-}
-.steps details[open] {
-  padding-bottom: var(--s5);
-}
-.steps details > summary {
-  padding-block: var(--s3);
-  font-size: var(--small);
-}
-.steps summary:hover {
-  background: var(--on);
-}
-.steps details > :not(summary) {
-  margin-left: var(--s6);
-}
-/* What was said stands apart from the line of the figures. */
-.steps details > .d + .whole {
-  margin-top: var(--s4);
-}
 .steps p.bad {
   margin: 0 0 var(--s4);
   font-weight: var(--plain);
-}
-.steps .whole li + li {
-  margin-top: var(--s2);
 }
 /* How a Work ended, or why its steps are not there, stands below them. */
 .steps + :is(p, .bad, .d) {
   margin: 0 0 var(--s6);
 }
 
-/* The line of a step and the first sentences of a text open to the rest. */
-.behind summary:has(> .lead, > .line) {
-  color: inherit;
+/* The details: text below the name of each step and each criterion. What was said stands apart from the line of the figures. */
+.rest > .hh {
+  margin: var(--s7) 0 var(--s2);
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
 }
-.behind summary:has(> .lead) {
-  padding-block: 0;
+.rest > .hh:first-child {
+  margin-top: 0;
 }
-.behind summary:has(> .lead, > .line)::after {
-  content: none;
+.rest > .d + .whole {
+  margin-top: var(--s4);
 }
-summary > .line .sn::after {
-  content: ' ›';
-  color: var(--dim);
+.rest > .line {
+  margin-top: var(--s4);
 }
-[open] > summary > .line .sn::after {
-  content: ' ⌄';
-}
-.lead {
-  line-height: 1.6;
-}
-.behind > section > div > details {
-  margin: 0;
-}
-details:not([open]) > summary > .lead > :last-child::after {
-  content: ' ›';
-  color: var(--dim);
+.rest .whole li + li {
+  margin-top: var(--s2);
 }
 .on {
   margin-left: var(--s5);
@@ -338,41 +285,27 @@ details:not([open]) > summary > .lead > :last-child::after {
   overflow-wrap: anywhere;
 }
 
-/* The criteria of a change, under a heading that opens to them: before each a tick, that it is not met or the word of its writer, then its first
-   line; pressed, all of it and what shows it, under whose word that is. */
 :is(#view, #dlg) .behind > details {
   margin-top: var(--s8);
 }
 .behind > details > summary > :is(h2, h3) {
   display: inline;
 }
-summary > :is(h2, h3) > .d {
-  margin-left: var(--s4);
-  font-weight: var(--plain);
+
+/* The criteria of a change: the beginning of each on one line with its state, and of one that is not shown all of it, and why. */
+.steps.proof .line {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-.proof summary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--s4);
-  align-items: baseline;
-  color: var(--ink);
-}
-.proof summary::after {
-  content: none;
-}
-.proof details {
-  margin: 0;
-}
-.proof details:not([open]) .need {
+.proof .need {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.proof details > :not(summary) {
-  margin: 0 0 var(--s5) var(--s8);
-  color: var(--dim);
+.proof .no .need {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.proof details > .by {
-  margin-bottom: 0;
-  color: var(--ink);
+.proof .no > .whole {
+  margin-bottom: var(--s4);
+  color: var(--dim);
 }

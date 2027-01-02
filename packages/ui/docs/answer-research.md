@@ -8,7 +8,7 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 
 | Where | What you can press |
 | --- | --- |
-| **Research, by goal** on the page Work | **New direction**: choose the Project, write what you want to find out, and press Start. That approves it at once |
+| Above the goals on the page Work | **New direction**: choose the Project, write what you want to find out, and press Start. That approves it at once |
 | A goal, which is a direction | Approved: **Pause**. Paused: **Approve**. A proposed one is answered on Home |
 | A Topic | **Feedback**, and Send |
 | Home, where each thing that waits [opens](what-it-shows.md#home) | A proposed direction: **Approve** or **Not now**. A proposed result and one that is done, both of development or operations: what stands below for it |

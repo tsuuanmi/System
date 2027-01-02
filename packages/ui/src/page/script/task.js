@@ -1,5 +1,5 @@
-// These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first,
-// then what has an open one of the pull requests `prs`.
+// These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first, or
+// where nothing does the change of the newest Work, then what has an open one of the pull requests `prs`.
 const chains = (X, L, prs = []) => {
   const all = new Map(L.map((info) => [info.id, { id: info.id, info, w: X.full.get(info.id), x: known(info, X.full.get(info.id)) }])),
     root = (one, seen = new Set()) => {
@@ -13,7 +13,9 @@ const chains = (X, L, prs = []) => {
     if (one === of) found.get(of).unshift(one)
     else found.get(of).push(one)
   }
-  const last = (chain) => (chain.some((c) => c.info.status === 'running') ? 0 : pullOf(chain, prs)?.state === 'open' ? 1 : 2)
+  const runs = L.some((info) => info.status === 'running'),
+    last = (chain) =>
+      chain.some((c) => (runs ? c.info.status === 'running' : c.id === L[0].id)) ? 0 : pullOf(chain, prs)?.state === 'open' ? 1 : 2
   return [...found.values()].reverse().sort((a, b) => last(a) - last(b))
 }
 
@@ -25,7 +27,7 @@ const pullOf = (chain, prs) => {
   const { number, url } = c.info.pull ?? { number: c.w.pr, url: c.w.published?.url },
     same = prs.filter((p) => p.number === number),
     its = same.length > 1 ? same.find((p) => url && p.url?.toLowerCase() === url.toLowerCase()) : same[0]
-  return { number, told: !!its, state: its?.state }
+  return { number, told: !!its, state: its?.state, url: its?.url ?? url }
 }
 
 // When the last step of a change ended, else when its last Work began.
@@ -36,28 +38,50 @@ const lastOf = (chain) =>
     .sort()
     .at(-1)
 
-// One change alone stands open. Of more each is a row that opens, the first open where it still goes on. `said` is the
-// title above them and `prs` are the pull requests there.
+// One change stands open: the first, or the one that was pressed. Where there are more it has its name and its facts above it, and each
+// other one is a line below it, which shows that one in its place. `said` is the title above them and `prs`
+// are the pull requests there.
 const workRows = (X, all, said, prs = []) => {
-  if (all.length === 1) return chainHtml(X, all[0], prs)
-  return all
-    .map((chain, i) => {
-      const { id, x } = chain[0],
+  const at = all.find((chain) => chain.some((c) => c.id === X.at)) ?? all[0]
+  if (all.length === 1) return chainHtml(X, at, prs)
+  const of = (chain) => {
+      const { x } = chain[0],
         pull = pullOf(chain, prs),
-        on = pull?.state === 'open' || chain.some((c) => c.x.status === 'running'),
         { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
         over = ['merged', 'closed'].includes(pull?.state),
         kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
-        named = x.title && wholeName(x.title) !== wholeName(said),
-        says = [
+        named = x.title && wholeName(x.title) !== wholeName(said)
+      return {
+        name: named ? wholeName(bare(x.title)) : x.kind,
+        kind,
+        pull,
+        says: [
           pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.kind,
           !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
-        ].filter(Boolean),
-        [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
-        at = lastOf(chain)
-      return `<details class="work step" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
-    })
-    .join('')
+        ]
+          .filter(Boolean)
+          .join(', '),
+        last: lastOf(chain),
+      }
+    },
+    { name, kind, pull, says, last } = of(at),
+    number = pull && `PR ${pull.number}`,
+    facts = [
+      says && mark([kind, says]).replace(number, () => out0(pull.url, number)),
+      sumOf(at.map((c) => c.w || {}))
+        .filter(Boolean)
+        .join(', '),
+      last && moment(last),
+    ].filter(Boolean),
+    others = all
+      .filter((chain) => chain !== at)
+      .map((chain) => {
+        const { id } = chain[0],
+          one = of(chain)
+        return `<button class="it" id="work-${e(id)}" data-shows="${e(id)}"${tip(one.name)}><span><span data-fit="" class="t">${e(one.name)}</span></span>${mark([one.kind, one.says])}<span class="f">${one.last ? dm(one.last) : ''}</span></button>`
+      })
+      .join('')
+  return `<h3 class="change" id="shown-change" tabindex="-1">${e(name)}</h3><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${chainHtml(X, at)}${others && `<div class="changes"><h3 class="hh">Other changes</h3>${others}</div>`}`
 }
 
 // What stands beside a list of changes: that they are read, why they were not, and the button for more.
@@ -102,6 +126,13 @@ const standing = (t) => {
 // When a task was done: a list that was written by hand has the day alone.
 const doneOn = (t) => (!t.doneAt ? '' : ' ' + (t.doneAt.length > 10 ? moment : dayOf)(t.doneAt))
 
+// The goal of a task, which leads to it where the page has it. Without the whole list, or the file of the goal, it is not known.
+const goalIn = (t) => {
+  const d = t.goal && places().every.find((x) => x.key === t.goal)
+  if (d) return `Goal: ${mine(d) ? `<a href="${e(d.to)}">${e(bare(d.title))}</a>` : e(bare(d.title))}`
+  return D.learning && !t.unlisted && (t.goal || !t.works) ? 'Goal not known' : ''
+}
+
 // A task that is opened: its Project and whole name, and apart from these why it stands there, its facts, and its Works in order.
 const taskHtml = (X) => {
   const t = taskAt(X.project, X.id)
@@ -130,6 +161,7 @@ const taskHtml = (X) => {
       .replace(/\$\S+$/, '$& at API prices'),
     facts = [
       SIGNS.includes(t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
+      goalIn(t),
       still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),

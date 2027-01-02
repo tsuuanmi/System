@@ -1,4 +1,4 @@
-// The task that is open: its Project and ID, how many of its changes are shown, and the Works that were read.
+// The task that is open: its Project and ID, how many of its changes are shown and which one was pressed (`at`), and the Works that were read.
 let P
 // `attest` and `engineering` are no Workflows of this release: their labels are for the Works of them that a Host has stored.
 const KIND = {
@@ -66,7 +66,7 @@ let onDay = '',
 const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
   oneLine = (name, [kind, says], { time, cost }) =>
     `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}</span><span class="f">${e(time)}</span><span class="f">${e(cost)}</span></div>`,
-  // When a step or a try began, who did it, and what it read and wrote: below its line once that is open.
+  // When a step or a try began, who did it, and what it read and wrote, as the details have it.
   usedOf = (at, { who, where, given, cached, got }) =>
     dim(
       [
@@ -123,10 +123,10 @@ const unmet = (c) => c.status !== 'met' && c.status !== 'check',
       no = C.some(unmet),
       parts = C.length && [
         // It is the word of its Worker. Where some were left out, those that are shown are not told as all.
-        `says ${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} met`,
-        a.criteriaLeft && no && `${C.filter(unmet).length} not met`,
+        `says ${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} shown`,
+        a.criteriaLeft && no && `${C.filter(unmet).length} not shown`,
         many0('check') && `${many0('check')} left to the Check`,
-        a.criteriaLeft && `${a.criteriaLeft} not shown`,
+        a.criteriaLeft && `${a.criteriaLeft} left out`,
         state !== 'succeeded' && !(state === 'failed' && no) && says,
       ]
     return [state === 'failed' || no ? 'failed' : state === 'running' ? 'runs' : '', parts ? parts.filter(Boolean).join(', ') : says]
@@ -219,11 +219,11 @@ const REVIEWED =
   unnamed = (said) => cap1(said.trim().replace(REVIEWED, '')),
   heard0 = (said = '') => cap1(unnamed(said).replace(/^(?:#{1,6} .*\n+)+/, '')),
   opening = (said) => {
-    const [first, next] = heard0(said).split(/\n[^\S\n]*\n+/)
-    return first.endsWith(':') && next ? `${first}\n\n${next}` : first
+    const text = heard0(said),
+      [one, two] = [...text.matchAll(/\n[^\S\n]*\n+/g)].map((m) => m.index),
+      first = text.slice(0, one)
+    return first.endsWith(':') && one ? text.slice(0, two) : first
   },
-  // The first two sentences of a text in Markdown, which open to the rest where that is more than a few words. Where they end in a list
-  // that a colon announces, they have all of it.
   LISTED = /^[^]*?:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) [^]*?(?=\n\s*\n(?!\s*(?:[-*]|\d+[.)]) |[^\S\n]{2})|$)/,
   // As much of the beginning of a text as ends outside a block of code.
   uncut = (text) => {
@@ -231,55 +231,69 @@ const REVIEWED =
       open = outsideCode([...L, ''])
     return open.at(-1) ? text : L.slice(0, open.lastIndexOf(true) + 1).join('\n')
   },
-  lead = (key, text) => {
+  // A text in Markdown as its first two sentences and the rest, which is empty where that is no more than a few words. Where they end in
+  // a list that a colon announces, they have all of it.
+  parted = (text) => {
     const [begins] = /^(?:[^]*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?=\s+["'(*`]*[\p{Lu}\p{N}])){2}/u.exec(text) || [],
       [listed] = LISTED.exec(text) || [],
       most = begins && listed && begins.length > listed.search(/:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) /) ? listed : begins,
       two = most && uncut(most)
-    return !two || letters(text) - letters(two) < 60
-      ? textHtml(text)
-      : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
+    return !two || letters(text) - letters(two) < 60 ? [text, ''] : [two, text.slice(two.length).trim()]
+  },
+  // The same of what a Worker said, the first two sentences of its opening: the rest has also the words that these leave out before them.
+  partedSaid = (said = '') => {
+    const all = said.trim(),
+      text = heard0(all),
+      [first] = parted(opening(all)),
+      before = all.slice(0, all.length - text.length).replace(/^#{1,6} .*$/gm, '')
+    return [
+      first,
+      [before, text.slice(first.length)]
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .join('\n\n'),
+    ]
   }
 
 // The criteria of a change, each with what its newest report says of it (`said`) and a reader of the change (`heard`): the newest `met` or
-// `not-met`, which a later `unknown` does not replace, and which counts before the word of the writer. Those that are not met come first,
-// open. One is known by its requirement, or by its ID where the Task was not read: a repair can give an ID of the change to another
-// requirement. `unread` says that not every Work of the change was read.
+// `not-met`, which a later `unknown` does not replace, and which counts before the word of the writer. One that the Task asks for and
+// nobody spoke of has neither. Those that are not shown come first. One is known by its requirement, or by its ID where the Task was not
+// read: a repair can give an ID of the change to another requirement. `unread` says that not every Work of the change was read.
 const counted = (r) => r.heard && r.heard.word !== 'unknown',
-  notMet = (r) => (counted(r) ? r.heard.word === 'not-met' : unmet(r.said)),
+  notMet = (r) => (counted(r) ? r.heard.word === 'not-met' : !!r.said && unmet(r.said)),
   // The word of the writer. What is left to the Check has no other answer yet.
-  wrote = (c) => `Writer: ${unmet(c) ? 'not met' : c.status === 'met' ? 'met' : 'left to the Check'}`,
-  signOf = (r) =>
-    !counted(r)
-      ? `<span class="st${unmet(r.said) ? ' bad' : ''}">${wrote(r.said)}</span>`
-      : notMet(r)
-        ? '<span class="st bad">Not met</span>'
-        : '<span class="st" role="img" aria-label="Met" title="Met">✓</span>',
-  // Each word with its evidence, the reader's first. Alone, the writer's has its name in the line above it.
-  shownBy = ({ heard, said }) => {
-    const part = (by, text) => `<p class="d by">${e(by)}</p>` + textHtml(anon(text))
+  wrote = (c) => `Writer: ${unmet(c) ? 'not shown' : c.status === 'met' ? 'shown' : 'left to the Check'}`,
+  READ = { met: 'shown', 'not-met': 'not shown', unknown: 'not known' },
+  signOf = (r) => (counted(r) ? cap1(READ[r.heard.word]) : !r.said || r.said.status === 'check' ? 'Not known' : wrote(r.said)),
+  // Each word with its evidence, the reader's first, each text as `put` has it. Alone, the writer's has its name in the line of the criterion.
+  shownBy = ({ heard, said }, put) => {
+    const part = (by, text) => `<p class="d by">${e(by)}</p>` + put(text)
     return !heard
-      ? textHtml(anon(said.evidence))
-      : part(`Reader: ${heard.word.replace('-', ' ')}, at ${heard.commit.slice(0, 7)}`, heard.evidence) +
-          (said ? part(wrote(said), said.evidence) : '')
+      ? said
+        ? (said.status === 'check' ? dim(wrote(said)) : '') + put(said.evidence)
+        : ''
+      : part(`Reader: ${READ[heard.word]}, at ${heard.commit.slice(0, 7)}`, heard.evidence) + (said ? part(wrote(said), said.evidence) : '')
   },
-  // How many there are of each, where "met" alone is the word of a reader.
+  // How many there are of each, where "shown" alone is the word of a reader.
   tally = (L, left) => {
     const many0 = (is) => L.filter(is).length,
-      own0 = (status) => many0((r) => !counted(r) && r.said.status === status),
+      own0 = (status) => many0((r) => !counted(r) && r.said?.status === status),
       read = L.some(counted),
       met = many0((r) => counted(r) && !notMet(r)),
-      no = many0(notMet)
+      no = many0(notMet),
+      silent = many0((r) => !counted(r) && !r.said)
     return [
-      read ? `${met}${left ? '' : ' of ' + L.length} met` : "the writer's word",
-      no > 0 && (!read || left || met + no < L.length) && `${no} not met`,
+      read ? `${met}${left ? '' : ' of ' + L.length} shown` : silent < L.length && "the writer's word",
+      no > 0 && (!read || left || met + no < L.length) && `${no} not shown`,
       own0('check') && `${own0('check')} left to the Check`,
+      silent && `${silent} not known`,
       read && own0('met') && `${own0('met')} only the writer's word`,
-      left && `${left} not shown`,
+      left && `${left} left out`,
     ]
       .filter(Boolean)
       .join(', ')
   }
+// The line of each criterion, and what the details have of it: below one that is not shown stands at once why, as far as two sentences go.
 const evidence = (chain, unread) => {
   const rows0 = new Map(),
     readings = []
@@ -307,23 +321,54 @@ const evidence = (chain, unread) => {
       if (!r && left) left--
       rows0.set(need, { ...r, heard: { ...v, commit } })
     }
-  if (!rows0.size) return ''
+  // So is one that the Task alone names. What a review is asked is no criterion of the change.
+  for (const { w } of chain)
+    for (const need of w.reviews ? [] : Object.values(w.asked?.needs ?? {})) {
+      if (rows0.has(need)) continue
+      if (left) left--
+      rows0.set(need, {})
+    }
+  if (!rows0.size) return ['', '']
   const rows = [...rows0].sort(([, x], [, y]) => notMet(y) - notMet(x)),
-    L = rows.map(([, r]) => r),
-    key = 'crit ' + chain[0].id,
-    lost = readings.reduce((sum, r) => sum + (r.left || 0), 0)
-  return fold(
-    key,
-    `<h3>Evidence <span class="d">${tally(L, left)}</span></h3>`,
-    `<div class="proof">${rows
-      .map(([need, r]) => fold(`${key} ${need}`, `${signOf(r)}<span class="need">${inline(anon(need))}</span>`, shownBy(r), notMet(r)))
-      .join('')}</div>` +
-      dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`) +
-      dim(lost && (lost === 1 ? '1 verdict of a reader is not shown.' : `${lost} verdicts of readers are not shown.`)) +
-      readings.map((r) => dim(!r.verdicts && `The verdicts on ${r.commit.slice(0, 7)} could not be read.`)).join('') +
-      dim(unread && 'Not every Work was read: a verdict can be missing.'),
-    L.some(notMet),
-  )
+    lost = readings.reduce((sum, r) => sum + (r.left || 0), 0),
+    lines = rows.map(([need, r]) => {
+      const no = notMet(r),
+        decides = no && anon((counted(r) ? r.heard : r.said).evidence),
+        [first, more] = no ? parted(decides) : []
+      return [
+        `<li${no ? ' class="no"' : ''}><div class="line"><span class="need"${tip(need)}>${inline(anon(need))}</span><span class="st${no ? ' bad' : ''}">${signOf(r)}</span></div>${no ? textHtml(first) : ''}</li>`,
+        need,
+        r,
+        decides,
+        more,
+      ]
+    })
+  return [
+    about(
+      `Asked for<span class="on">${tally(
+        rows.map(([, r]) => r),
+        left,
+      )}</span>`,
+      `<ul class="steps proof">${lines.map(([line]) => line).join('')}</ul>` +
+        dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`) +
+        dim(lost && (lost === 1 ? '1 verdict of a reader is not shown.' : `${lost} verdicts of readers are not shown.`)) +
+        readings.map((r) => dim(!r.verdicts && `The verdicts on ${r.commit.slice(0, 7)} could not be read.`)).join('') +
+        dim(unread && 'Not every Work was read: a verdict can be missing.'),
+    ),
+    lines
+      .map(([, need, r, decides, more]) => {
+        let stood = false
+        const held = shownBy(r, (text) => {
+          const own1 = anon(text)
+          // What stands below its line already is not said again.
+          if (stood || own1 !== decides) return textHtml(own1)
+          stood = true
+          return more && textHtml(more)
+        })
+        return held && `<h4 class="hh">${inline(anon(need))}</h4>${held}`
+      })
+      .join(''),
+  ]
 }
 
 const wasOff = (a) => a.unavailable && cap1(because('the Worker could not take it: ' + a.unavailable))
@@ -348,14 +393,14 @@ const roundOf = (w, s) => {
   rounds[kind] = (rounds[kind] || 0) + 1
   return cap(kind) + (rounds[kind] > 1 ? ' ' + rounds[kind] : '')
 }
-// A step in its line, which opens to the rest: when it began, by whom, its tokens, its tries and what its Worker said, whole. Why it failed
-// stands below it without a press.
-const stepRow = (w, s) => {
+// A step as its line, with why it failed below it, and what the details have of it: when it began, by whom, its tokens, its tries and what
+// its Worker said, of which `more` is the rest where the beginning stands above.
+const stepRow = (w, s, more) => {
   const L = s.attempts,
     last = L.at(-1),
     broke = s.state === 'failed' || (s.state === 'pending' && last),
     why = (broke && ((s === brokeAt(w) && endedBy(w)) || cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
-    said = (s.state === 'succeeded' && last?.said) || '',
+    said = more ?? ((s.state === 'succeeded' && last?.said) || ''),
     one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
     // The line of one that runs says since when.
     began = !(one && s.state === 'running') && L[0]?.startedAt,
@@ -373,31 +418,33 @@ const stepRow = (w, s) => {
       )
     }).join(''),
     figures = figuresOf(s),
+    name = roundOf(w, s),
     inside =
       (one || s.tries > 1 ? usedOf(began, figures) : '') +
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (said.trim() && textHtml(said.trim())),
-    row = oneLine(roundOf(w, s), stepCame(s), figures)
-  return `<li>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
+      (said.trim() && (more ? dim('It said more:') : '') + textHtml(said.trim()))
+  return [
+    `<li>${oneLine(name, stepCame(s), figures)}${why && `<p class="bad">${inline(why)}</p>`}</li>`,
+    inside && `<h4 class="hh">${e(name)}</h4>${inside}`,
+  ]
 }
 
-// The steps of a Work. One that never began is left out once the Work has ended.
-const stepRows = (w, x) =>
+// The steps of a Work. One that never began is left out once the Work has ended. `wrote` is the step whose words stand above, with the rest of them.
+const stepRows = (w, x, wrote) =>
   w.steps
     .filter((s) => x.status === 'running' || s.state !== 'pending' || s.attempts.length)
-    .map((s) => stepRow(x, s))
-    .join('')
+    .map((s) => stepRow(x, s, s === wrote?.step ? wrote.more : undefined))
 
-// What stands below the steps of a change: its pull request, but not one of `prs`, which stand above it, and why the last result was not
-// published.
+// What stands below the steps of a change: its pull request, but not one of `prs`, which stand above it, nor any where there are none
+// given, and why the last result was not published.
 const unsaid = (chain, prs) => {
   const of = (is) => chain.map(({ w }) => w).findLast(is),
     number = of((w) => w.pr)?.pr,
     last = of((w) => w.published || w.notPublished)
   return (
-    (number && !pullOf(chain, prs)?.told
+    (number && prs && !pullOf(chain, prs)?.told
       ? `<p>${out0(of((w) => w.pr === number && w.published)?.published.url, `PR ${e(number)}`)}</p>`
       : '') + bad(last?.notPublished && 'Not published: ' + times(last.notPublished))
   )
@@ -443,8 +490,8 @@ const stateOf = (X, info, w, x) => {
 
 const about = (name, html) => (html ? `<section><h3 class="hh">${name}</h3><div>${html}</div></section>` : '')
 
-// A change with its reviews and repairs, or another Work alone: why, what changed, how it went, and behind a press the evidence. `prs`
-// are the pull requests that stand above it.
+// A change with its reviews and repairs, or another Work alone: why, what changed, how it went and what was asked for, each in lines that do
+// not open, and in one row the details. `prs` are the pull requests that stand above it, and nothing where its own does.
 const chainHtml = (X, chain, prs) => {
   gridsOf = chain[0].id
   grids = 0
@@ -452,16 +499,25 @@ const chainHtml = (X, chain, prs) => {
   const [first] = chain,
     read = chain.filter(({ w }) => w?.steps),
     began = read.flatMap(({ w }) => w.steps.flatMap((s) => s.attempts.map((a) => a.startedAt))).find(Boolean),
-    goal = first.w?.asked?.goal.trim(),
-    changed =
+    [goal, moreGoal] = parted(first.w?.asked?.goal.trim() ?? ''),
+    writing =
       first.x.workflow === 'development' &&
-      opening(first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded')?.attempts.at(-1)?.said),
-    day = began ? dm(began) : '',
-    works = ((onDay = day), chain).map(
-      ({ info, w, x }) => (w?.steps ? `<ol class="steps">${stepRows(w, x)}</ol>` : '') + stateOf(X, info, w, x),
-    )
-  return `<div class="behind">${about('Why', goal && lead('why ' + first.id, goal))}${about('What changed', changed && lead('what ' + first.id, changed))}${about(
+      first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded' && s.attempts.length),
+    [changed, more] = partedSaid((writing && writing.attempts.at(-1).said) || ''),
+    wrote = changed && { step: writing, more },
+    day = began ? dm(began) : ''
+  onDay = day
+  const works = chain.map(({ info, w, x }) => {
+      const rows = w?.steps ? stepRows(w, x, wrote) : []
+      return [
+        (w?.steps ? `<ol class="steps">${rows.map(([line]) => line).join('')}</ol>` : '') + stateOf(X, info, w, x),
+        rows.map((r) => r[1]),
+      ]
+    }),
+    [asked0, proof] = evidence(read, read.length < chain.length),
+    details = (moreGoal && `<h4 class="hh">Why, the rest</h4>${textHtml(moreGoal)}`) + works.flatMap(([, rest]) => rest).join('') + proof
+  return `<div class="behind">${about('Why', goal && textHtml(goal))}${about('What changed', changed && textHtml(changed))}${about(
     `How it went${day && `<span class="on">${day}</span>`}`,
-    works.join('') + unsaid(read, prs),
-  )}${evidence(read, read.length < chain.length)}</div>`
+    works.map(([html]) => html).join('') + unsaid(read, prs),
+  )}${asked0}${details && fold('details ' + first.id, '<h3>Details</h3>', `<div class="rest">${details}</div>`)}</div>`
 }

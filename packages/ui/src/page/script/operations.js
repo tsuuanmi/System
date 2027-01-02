@@ -63,7 +63,8 @@ const lately = ({ history }) => {
     : ''
 }
 
-const limitWord = (m) => (m.min === undefined ? 'at most' : 'at least')
+const limitTo = (p, m) => `#operations?limit=${encodeURIComponent(p.project)}/${encodeURIComponent(p.product)}/${m.id}`,
+  limitWord = (m) => (m.min === undefined ? 'at most' : 'at least')
 
 // What is counted for a limit, its last days, and the task that mends it.
 const limitSays = (p, m) => {
@@ -76,13 +77,13 @@ const limitSays = (p, m) => {
   )
 }
 
-// A limit: its title, its value and what it may be, which opens to the rest.
-const limitRow = (p, m) =>
-  fold(
-    `limit ${p.key}/${m.id}`,
-    `<span class="t">${e(m.title)}</span><span class="v${isBroken(m) ? ' bad' : ''}">${isOpen(m) ? 'not known' : inUnit(m.value, m.unit)}</span><span class="v d">${limitWord(m)} ${inUnit(m.min ?? m.max, m.unit)}</span>`,
-    limitSays(p, m) || none('Nothing more is known.'),
-  )
+// A limit: its title, its value and what it may be. One that is missed leads to the rest, and of one that is not known it stands below.
+const limitRow = (p, m) => {
+  const html = `<span class="t">${e(m.title)}</span><span class="v${isBroken(m) ? ' bad' : ''}">${isOpen(m) ? 'not known' : inUnit(m.value, m.unit)}</span><span class="v d">${limitWord(m)} ${inUnit(m.min ?? m.max, m.unit)}</span>`
+  return isBroken(m)
+    ? `<a class="it limit" href="${e(limitTo(p, m))}"${tip(m.title)}>${html}</a>`
+    : `<div class="limit">${html}</div>${isOpen(m) ? limitSays(p, m) : ''}`
+}
 
 // What a product has; `h` is the level of a heading there.
 const productHtml = (p, h) => {
@@ -126,7 +127,7 @@ const productHtml = (p, h) => {
 
 const limitOff = (p, m) => ({
     id: `off-limit-${p.key}/${m.id}`,
-    to: `#operations?limit=${encodeURIComponent(p.project)}/${encodeURIComponent(p.product)}/${m.id}`,
+    to: limitTo(p, m),
     project: p.project,
     title: m.title,
     // A unit that is a word stands once.

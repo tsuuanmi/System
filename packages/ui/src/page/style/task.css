@@ -41,58 +41,32 @@
   padding-block: 0;
 }
 
-/* A change among others: its name and its facts on one line. */
-.step > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s5);
-  min-height: 42px;
-  padding-block: var(--s3);
+/* Of several changes the one that is shown, and the others below it, each on one line. */
+.change {
+  margin-bottom: var(--s2);
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
 }
-.step > summary::after {
-  content: none;
+.change + .facts {
+  margin-bottom: 0;
 }
-.step > summary:hover {
-  background: var(--on);
+.changes > .hh {
+  margin: var(--s8) 0 var(--s4);
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
 }
-.step .n {
-  flex: 1;
+#view .changes .it .t {
+  -webkit-line-clamp: 1;
 }
-:is(.step, .steps) .f {
+:is(.changes, .steps) .f {
   flex: none;
   min-width: 56px;
   color: var(--dim);
   font-size: var(--small);
   text-align: end;
   white-space: nowrap;
-}
-.step .at {
-  min-width: 92px;
-}
-.held {
-  margin: var(--s1) 0 var(--s8) var(--s6);
-}
-/* In a narrow column, as beside the list in half a window or on a phone, the name has the whole line, and its facts stand below. */
-.two > .pane,
-[id^='lane-task-'],
-dialog {
-  container-type: inline-size;
-}
-@container (max-width: 560px) {
-  .step > summary {
-    flex-wrap: wrap;
-    align-items: baseline;
-    row-gap: 0;
-  }
-  .step .n {
-    flex-basis: 100%;
-  }
-  .step .n ~ span {
-    min-width: 0;
-  }
-  .step .f:empty {
-    display: none;
-  }
 }
 /* A table that a Worker wrote scrolls in its own frame. */
 .frame {

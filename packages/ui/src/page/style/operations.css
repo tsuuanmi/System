@@ -24,33 +24,29 @@
 }
 
 /* A limit: its title, its value and what it may be, which stand below the title where one line has no room for them. */
-.limits summary {
+.limits .limit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s1) var(--s5);
-  color: var(--ink);
+  padding-block: var(--s3);
 }
-.limits summary:hover {
-  background: var(--on);
-}
-.limits summary > .t {
+.limits .limit > .t:first-child {
+  display: block;
   flex: 1 1 20em;
+  overflow-wrap: anywhere;
 }
-.limits .v {
+.limits .limit > .v {
   flex: 0 1 9.5em;
   font-size: var(--small);
 }
-/* The sign stands at the right edge, also where the value and the limit are on a line of their own. */
-.limits summary::after {
-  margin-left: auto;
+/* One that is missed leads to the rest. */
+a.limit > .t::after {
+  content: ' ›';
+  color: var(--dim);
 }
-/* The sign of a fold keeps its room when it is open, so that the values stay in line. */
-.limits [open] > summary::after {
-  content: '›';
-  rotate: 90deg;
-}
-.limits details > p {
+/* Why one is not known stands close below it. */
+.limits > p {
   margin-bottom: var(--s4);
 }
 
