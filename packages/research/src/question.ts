@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import { isMap, refused } from './files.ts'
 import { isText, listOf, mapsOf, needed, textOf } from './learning.ts'
+import { composed } from './private.ts'
 
 /** The most characters of what is known, of what was asked, and of what is known in full with its quotations. */
 const KNOWN = 1500
@@ -67,6 +68,8 @@ export interface Plan {
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 /** One line: each run of white space is one space. */
 export const line = (text: string) => text.trim().replace(/\s+/g, ' ')
+/** Whether a text has a letter that Vietnamese has and English has not, in whichever form its marks are written. */
+export const isVietnamese = (text: string) => /[ăâđêôơưạ-ỹ]/i.test(composed(text))
 /** The words of a text alone, for a comparison: lower case, with one space for all that is no letter, digit or `_`. */
 export const flat = (text: string) =>
   text

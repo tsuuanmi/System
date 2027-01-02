@@ -143,10 +143,13 @@ function textOf(list: unknown[]): string {
   return text
 }
 
+/** Throws where a list with these changes would be one that the readers could not take. */
+function requireRoom(lists: Lists, pending: Pending): void {
+  for (const list of Object.values(changed(lists, pending))) textOf(list)
+}
 /** Writes these changes of the lists, with their records, so that a stop in between loses none. */
 function commit(research: string, lists: Lists, pending: Pending): void {
-  // One that the readers could not take is not begun.
-  for (const list of Object.values(changed(lists, pending))) textOf(list)
+  requireRoom(lists, pending)
   mkdirSync(join(research, 'state'), { recursive: true })
   writeWhole(pendingOf(research), JSON.stringify(pending))
   mend(research)
@@ -176,7 +179,12 @@ export function answering(research: string, { topic, outcome }: { topic: string;
   if (!result) return 'the entry of the outcome cannot be used'
   if (!Object.hasOwn(resultTakes(result), answer.said)) return 'the outcome does not take that answer in its state'
   const answered = { ...entry, id: outcome, state: answer.said, answer }
-  if (lists.held.includes(entry)) return () => commit(research, lists, { entries: [{ entry: answered, offered: true }], lines: [] })
+  if (lists.held.includes(entry)) {
+    const pending: Pending = { entries: [{ entry: answered, offered: true }], lines: [] }
+    // Before the word is begun: one that was begun and cannot be ended would keep back every later one.
+    requireRoom(lists, pending)
+    return () => commit(research, lists, pending)
+  }
   const text = textOf(lists.every.map((one) => (one === entry ? answered : one)))
   return () => writeWhole(join(research, FILES.every), text)
 }

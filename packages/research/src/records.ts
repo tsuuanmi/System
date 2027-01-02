@@ -1,16 +1,32 @@
 /** How the Host writes the files of `research/`: one whole, so that no reader finds half of it, and `events.jsonl` line by line, each line once. */
-import { appendFileSync, closeSync, lstatSync, openSync, readSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Document, visit } from 'yaml'
-import { isMap, MOST_FILE, parsed, refused } from './files.ts'
+import { below, isMap, MOST_FILE, parsed, read, refused } from './files.ts'
 
 /** How much of the end of `events.jsonl` is looked at for a line that a stop of the Host left without its place in another file. */
 const TAIL = 1024 * 1024
+/** A state holds every Task that was sent, so it grows past what another file may have. */
+const MOST_STATE = 64 * 1024 * 1024
 
 /** Writes the file whole, under another name first. `mode` is who may read it, where that is not left to the system. */
 export function writeWhole(path: string, contents: string, mode?: number, next = `${path}.tmp`): void {
   writeFileSync(next, contents, mode === undefined ? {} : { mode })
   renameSync(next, path)
+}
+
+/** The bytes of `state/<name>.json`, or nothing where there is none. */
+export function bytesOf(research: string, name: string): Buffer | undefined {
+  const directory = below(research, 'state')
+  const path = join(directory ?? research, `${name}.json`)
+  const stat = directory === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false })
+  if (stat && !stat.isFile()) throw refused('is a link or no file')
+  return stat && read(path, 'it', MOST_STATE)?.bytes
+}
+export function writeState(research: string, name: string, contents: string): void {
+  const directory = join(research, 'state')
+  mkdirSync(directory, { recursive: true })
+  writeWhole(join(directory, `${name}.json`), contents)
 }
 
 /**

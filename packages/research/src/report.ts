@@ -29,7 +29,7 @@ const NAMES: Record<string, string> = { high: 'cao', moderate: 'vừa', low: 'th
 const WEAK = ' (a blog, news or own figures: name it as such, and rest no conclusion on it alone)'
 const NUMBER = /\p{Nd}/u
 const FINDINGS = '\n## Các phát hiện'
-const WAY =
+export const WAY =
   'Answer with the two lines your instructions ask for first, then exactly the fenced blocks asked for and nothing else (no Findings section). Read no file of the repository and run no command: everything is in the context.'
 
 const goalOf = (

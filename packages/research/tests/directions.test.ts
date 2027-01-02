@@ -290,6 +290,33 @@ test('a session is told of a damaged press, of feedback that was refused and of 
   })
 })
 
+test('what the looks of the Host left undone is told with the directions, also in a Project without an outline and while nothing waits', LIMIT, async (t) => {
+  const { put, ask, home } = await site(t)
+  const stands = async (project?: string) => (await ask('direction.list', { waiting: true, ...(project ? { project } : {}) })).stands
+  assert.deepEqual(await stands(), { items: [], omitted: 0 })
+  rmSync(join(home, 'projects/shop/research/topics'), { recursive: true })
+  put('research/directions/bad.yml', 'title: [secret')
+  const id = `p-${'1'.repeat(16)}`
+  put(`research/inbox/${id}.json`, JSON.stringify({ id, at: new Date().toISOString(), by: 'session', kind: 'pause', direction: 'bad' }))
+  put('research/flow.yml', { by: 'host' })
+  const told = async () => (await stands('shop')).items
+  await until(async () => (await told()).length === 2, 'both are told', 20_000)
+  const [direction, whole] = await told()
+  assert.deepEqual(direction, {
+    ...{ project: 'shop', direction: 'orders' },
+    why: 'its Topics get no outline yet: the row research-flow has no setting judge, which names the repository where it would be',
+  })
+  assert.deepEqual([whole!.project, whole!.direction], ['shop', undefined])
+  assert.match(whole!.why, /^a word of the operator is not carried out yet: the direction cannot be used: /)
+  assert.doesNotMatch(JSON.stringify([direction, whole]), /secret/)
+  assert.deepEqual(await stands('library'), { items: [], omitted: 0 })
+  put('research/flow.yml', 'by: [secret')
+  await until(async () => (await told()).length === 1, 'the fault of its file', 20_000)
+  assert.match((await told())[0]!.why, /^is not YAML that can be read/)
+  put('research/flow.yml', { by: 'program' })
+  assert.deepEqual(await told(), [], 'taken back')
+})
+
 test('a temporary file that was left over is gone after a later word, and one that may have a writer stays', async (t) => {
   const home = temporaryHome('system-directions-')
   const inbox = join(home, 'projects/shop/research/inbox')
@@ -769,7 +796,7 @@ test('a session on another device is refused each of these operations, and the H
 
 test('a read that takes too long, or that a stop of the Host or a fault ends, says so', async () => {
   const home = temporaryHome('system-directions-')
-  const asked = { read: 'directions', params: { waiting: false, after: 0, limit: 1 } } as const
+  const asked = { read: 'directions', params: { waiting: false, after: 0, limit: 1 }, undone: { stands: [] } } as const
   await assert.rejects(inThread(home, asked, new AbortController().signal, 1), refusal('refused', /too long/))
   await assert.rejects(inThread(home, asked, AbortSignal.abort()), refusal('refused', /the Host stops/))
   const say = { say: { project: 'shop', kind: 'direction', goal: 'Why?' }, named: [] } as const

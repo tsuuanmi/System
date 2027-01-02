@@ -1,6 +1,6 @@
 /**
  * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
- * in a thread of its own, admits the Works that the step asks for, those of a judgement and a report among them, marks the results that were judged and puts what was approved on the work list. Nothing of it is kept here but why each Topic stood still.
+ * in a thread of its own, admits the Works that the step asks for, those of a judgement, a report and the first outlines among them, marks the results that were judged and puts what was approved on the work list. Nothing of it is kept here but why each Topic stood still.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
@@ -27,7 +27,7 @@ const configSchema = z
     everySeconds: z.number().min(1).max(86_400).default(60),
     /** So many results of a direction that wait for the operator keep its Topics from opening a round of their own; 0 never does. */
     holdAt: z.number().int().min(0).default(3),
-    /** Where a round is judged and a report written: a repository that the row `work` approves, and what these Works take of it. Without it neither is done. */
+    /** Where a round is judged, a report written and a direction outlined: a repository that the row `work` approves, and what these Works take of it. Without it none of these is done. */
     judge: z
       .object({ repository: z.string().refine(isAbsolute, 'not an absolute path'), ref: z.string().min(1).default('HEAD') })
       .strict()
@@ -49,11 +49,15 @@ export interface WorkLists {
   finished(project: string, items: string[]): Promise<Record<string, string>>
 }
 
+/** Why something is left undone of the directions. Without a `direction` it is of the whole Project, and `fault` is of every one that is given. */
+export type Undone = { fault: string } | { stands: readonly { project: string; direction?: string; why: string }[] }
 export interface FlowService {
   /** Without `lists` nothing that was approved goes on a work list. */
   start(lists?: WorkLists): void
   /** No turn begins after this, and one that goes on is ended; it is done once no admission of it is open. */
   stop(): Promise<void>
+  /** What the last turn left undone of the directions, by Project and direction, or that there was no such turn: then it is known of none. */
+  directions(): Undone
   /** Why nothing was asked under the Topic at the last turn, or nothing while its round runs. */
   stands(project: string, topic: string): string | undefined
 }
@@ -255,6 +259,15 @@ export function apply(ctx: Context, raw: unknown): void {
       clearInterval(timer)
       timer = undefined
       await turning
+    },
+    directions() {
+      if (fault !== undefined) return { fault }
+      const found = [...stands].flatMap(([key, why]) => {
+        // As `standsKey` makes it, or the Project alone.
+        const [, project, direction] = /^([^/]+)(?:\/directions\/(.*))?$/.exec(key) ?? []
+        return project === undefined || why === undefined ? [] : [{ project, ...(direction ? { direction } : {}), why }]
+      })
+      return { stands: found }
     },
     stands(project, topic) {
       if (fault !== undefined) return fault
