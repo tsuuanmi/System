@@ -14,6 +14,7 @@ A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/se
 
 - No tool asks for a confirmation or an Approval.
 - The server passes on fields and texts it does not know: a session keeps it while the Host is updated.
+- A session on stdio that a release started [takes the tools of the release](docs/connect-a-client.md#after-an-update) that `current` names. Its mode never gives it an operation that it did not have at its start.
 - The `instructions` name the [steps of a research](../../docs/operations/ask-for-research.md) and are the home of the choice of a Workflow, which comes first: Claude Code cuts them [after 4,096 characters](https://code.claude.com/docs/en/mcp.md).
 - `bin/mcp.ts` writes only protocol messages to stdout.
 - The settings hold only the SHA-256 of a token, and no refusal of a config repeats a value of it.

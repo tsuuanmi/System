@@ -75,7 +75,8 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    again.
 7. [Move the checkout](../../../docs/operations/update.md) on each other machine, of the `checks` and `claude-code` rows and of
    [website Accounts](../../../packages/website/docs/other-machine.md), to the release that serves now.
-8. Connect the `system` MCP server again in each open session: until then it keeps the process of the release before.
+8. An open session takes the tools of the release that serves now after its next call. Connect the `system` MCP server again
+   only in one that [needs more than that](../../../packages/mcp/docs/connect-a-client.md#after-an-update).
 9. Start those timers and put back the Schedules.
 10. Only after an update that stayed, add a setting that only the new release understands.
 

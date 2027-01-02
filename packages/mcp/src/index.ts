@@ -163,13 +163,20 @@ function offered(mode: Mode, notes: readonly string[]): { served: readonly Opera
   return { served: notes.length === 0 ? machineOperations : [...machineOperations, ...noteOperations], instructions: submitInstructions(notes) }
 }
 
-/** `notes` has the Projects whose notes the settings give the device, for the mode `submit`. */
-export function createServer(callHost: CallHost, mode: Mode = 'all', notes: readonly string[] = []): McpServer {
+/** What a session takes of `packages/api/src/index.ts` of a release, its own or another. */
+export type Contract = Pick<typeof import('@system/api'), 'operations' | 'readOnlyOperations' | 'machineOperations'>
+/** Gives a server the tools of `release`, and throws before it changes one when they cannot be made. */
+export type Replace = (release: Contract) => void
+
+/**
+ * `notes` has the Projects whose notes the settings give the device, for the mode `submit`. `called` runs after each call
+ * and can replace the tools, of which the client is told once.
+ */
+export function createServer(callHost: CallHost, mode: Mode = 'all', notes: readonly string[] = [], called?: (replace: Replace) => void): McpServer {
   const { served, instructions: told } = offered(mode, notes)
-  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: told })
-  for (const name of served) {
-    const operation: Operation = operations[name]
-    server.registerTool(
+  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: told, debouncedNotificationMethods: ['notifications/tools/list_changed'] })
+  const tool = (name: OperationName, operation: Operation) =>
+    [
       toolName(name),
       {
         title: name,
@@ -184,9 +191,21 @@ export function createServer(callHost: CallHost, mode: Mode = 'all', notes: read
           return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], structuredContent: result as Record<string, unknown> }
         } catch (error) {
           return failure(error)
+        } finally {
+          called?.(replace)
         }
       },
-    )
+    ] as const
+  const replace: Replace = (release) => {
+    // A mode that withholds something gives a session no operation that it did not have at its start.
+    const names =
+      mode === 'all'
+        ? (Object.keys(release.operations) as OperationName[])
+        : (mode === 'read-only' ? release.readOnlyOperations : release.machineOperations).filter((name) => served.includes(name))
+    const made = names.map((name) => tool(name, release.operations[name]))
+    for (const one of tools) one.remove()
+    tools = made.map((one) => server.registerTool(...one))
   }
+  let tools = served.map((name) => server.registerTool(...tool(name, operations[name])))
   return server
 }
