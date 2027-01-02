@@ -21,6 +21,7 @@ import {
   home,
   listPage,
   nextSerial,
+  passing,
   publication,
   read,
   refused,
@@ -410,6 +411,56 @@ test('a development Work ends with a clean review, is repaired by its writer, en
         [false, false, true],
         'the repair of an ended Work is given the review that Work had of its head, and none of an earlier one',
       )
+    },
+  )
+
+  await t.test(
+    'broken: a later review and repair read beside each Attempt the Verdict on its own commit, and which commit is not on the pull request',
+    async () => {
+      const left = { ...report, criteria: [{ id: 'add-file', status: 'check' as const, evidence: 'left to the Check' }] }
+      const plan = (): Plan => ({
+        first: async (request) => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: left }),
+        reviews: [verdictOf(1)],
+        repairs: [async (request) => ({ status: 'succeeded', change: await change(request.base!, 'broken.txt'), report: left })],
+      })
+      const [failing, unanswered] = [await send(plan()), await send(plan())]
+      behave.check = async (request) => {
+        if (!request.attempt.includes('.check-1.')) return passing(request)
+        if (request.work === unanswered) throw new Error('the Check could not run')
+        return passing(request, { exitCode: 1 })
+      }
+      for (const [id, verdict] of [
+        [failing, 'fail'],
+        [unanswered, 'not known'],
+      ] as const) {
+        const view = await finished(id)
+        assert.deepEqual([view.status, view.steps[3]!.state, view.steps[4]!.state], ['failed', 'succeeded', 'failed'], view.reason)
+        const [on, off] = [requests(id, 'repair-1')[0]!.base!.commit, view.candidate!.commit]
+        assert.equal(await remoteHead(view), on)
+        const review = await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it', reviews: id } })
+        await finished(review.work)
+        const { work: later } = await submit({ ref: undefined, task: { ...taskObject('Repair it.'), repairs: id } })
+        await finished(later)
+        for (const text of [requests(review.work, 'review')[0]!.evidence!, requests(later, 'implement')[0]!.record!.works]) {
+          const lines = text.split('\n')
+          const criteria = lines.filter((one) => one.startsWith('  - add-file: '))
+          assert.deepEqual(
+            criteria,
+            ['pass', verdict].map((one) => `  - add-file: check (answered by the Check, not by the Worker; Verdict of the Check: ${one}): left to the Check`),
+            text,
+          )
+          assert.deepEqual(
+            ['implement', 'repair-1'].map((step) => lines[lines.indexOf(`- Attempt ${id}.${step}.1 by writer/1: succeeded`) + 1]),
+            [`  commit: ${on}, on the pull request`, `  commit: ${off}, not on the pull request`],
+            text,
+          )
+          assert.deepEqual(
+            lines.filter((one) => one.startsWith('- Check Verdict of the Host: ')).map((one) => one.split(';')[0]),
+            [`- Check Verdict of the Host: pass on ${on}`, ...(id === failing ? [`- Check Verdict of the Host: fail on ${off}`] : [])],
+            text,
+          )
+        }
+      }
     },
   )
 

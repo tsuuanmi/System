@@ -127,9 +127,7 @@ export function unmetCriteria(report: readonly CriterionReport[]): string[] {
   return report.filter((c) => c.status === 'unmet' || c.status === 'blocked').map((c) => c.id)
 }
 
-/** The status of a criterion as a reader of the report is shown it. `check` is the Check of its Work, once that has a Verdict. */
+/** The status of a criterion as a reader of the report is shown it. `check` is the Verdict of the Check on the commit that the report is about, when there is one. */
 export function shownStatus(status: CriterionReport['status'], check?: { verdict: string }): string {
-  return status === 'check'
-    ? `check (answered by the Check, not by the Worker; ${check ? `Verdict of the Check: ${check.verdict}` : 'no Check Verdict'})`
-    : status
+  return status === 'check' ? `check (answered by the Check, not by the Worker; Verdict of the Check: ${check?.verdict ?? 'not known'})` : status
 }
