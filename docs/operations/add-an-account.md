@@ -72,9 +72,11 @@ Its `capabilities`: by default `develop.implement` for a coding agent, `brainsto
 
 Store the new value under the same name, or sign in into the same directory. The next step uses it, except under [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
 
-**An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back. For one on your own login, the row must list none, or `claude-code/1`.
+**An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back.
 
 ## A Claude Code Account
+
+**Claude Code runs only on an Account that the row lists**, never on the login that you use yourself: a new machine needs one first.
 
 The operator runs `claude setup-token`, **never a Coordinator: its output is recorded.** It lasts one year.
 

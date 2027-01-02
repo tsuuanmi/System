@@ -10,7 +10,7 @@ covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts, pac
 
 - A push over SSH, and for Claude Code `git push`, `git stash` and `gh`, are refused, but a Worker can get past that.
 - The Read and Edit tools of Claude Code are refused the Host homes, `denyRead` and the logins. With the sandbox off a command is not.
-- **Without an Account a Claude Code Worker uses the operator's own login.**
+- **A Claude Code or Codex Worker runs only on an Account that its row lists**, never on the login that the operator uses themselves.
 - The operator's hooks, plugins, skills and MCP servers stay out, but for a Codex skill more than six directories down or beyond the first 2000 directories.
 - With the sandbox off, an edit in place in `node_modules` changes every checkout that shares the package store.
 

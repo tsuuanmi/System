@@ -8,7 +8,7 @@ The row `antigravity` has [its own](antigravity.md#set-it-up).
 
 An unknown or wrong one stops the row. **A patch replaces the whole config of a row**, so it carries every field the row should have.
 
-Without an Account, `claude-code` registers `claude-code/1` on the operator's own login, for `develop.implement`, and `codex` no Worker.
+**A row that lists no Account has no Worker**: neither row runs on the login that you use yourself. [Add an Account](../../../docs/operations/add-an-account.md).
 
 ## Both rows
 
@@ -23,7 +23,7 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 | `allowLocalSockets` | `false` | With the sandbox on: commands may use [Unix sockets](confinement.md#sockets-and-temporary-directories). **Codex then needs `true`**. Refused on macOS |
 | `commandHome` | the operator's home, read-only | With the sandbox on: the `HOME` of commands, which they may write. Make it yourself, or the Attempt fails. It may lie [in the Host home](confinement.md#a-commandhome-in-the-host-home) |
 | `maxConcurrentAttempts` | `1` | Attempts at once for each Account |
-| `accounts` | `[]` | The logins, one Worker each |
+| `accounts` | `[]` | The logins, one Worker each. None: no Worker |
 
 ## Only `claude-code`
 

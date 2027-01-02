@@ -65,8 +65,6 @@ type Unavailable = NonNullable<WorkerResult['unavailable']>
 export const name = 'claude-code'
 export const inject = ['work', 'subprocess', 'credentials']
 
-/** The Worker on the operator's own login, when the row lists no Account. */
-const REF = 'claude-code/1'
 const TIERS = ['economy', 'standard', 'frontier'] as const
 const { models, maxConcurrentAttempts, ...otherAccountFields } = accountFields
 const { timeoutMinutes, root, allowWrite, ...otherFields } = rowFields
@@ -117,7 +115,7 @@ const configSchema = z
     /** The Worker's commands may make user namespaces, as a bubblewrap of their own does. Refused on macOS with the sandbox on. */
     allowNestedNamespaces: z.boolean().default(false),
     ...otherFields,
-    /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
+    /** The logins to run on, one Worker each. None: no Worker; the operator's own login is never used. */
     accounts: z.array(accountSchema).default([]),
     /** Other machines that run Attempts, each for the Accounts that name it. Refused on macOS. */
     machines: z
@@ -691,25 +689,23 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
 }
 
 /**
- * The Workers of the row, ready to run Attempts: one for each Account, or one on the operator's own login when the row
- * lists no Account. `deps.subprocess` and `deps.credentials` are the DSH services.
+ * The Workers of the row, ready to run Attempts: one for each Account. `deps.subprocess` and `deps.credentials` are the DSH services.
  */
 export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configOn(deps).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   const running: Running = { ...deps, askVersion: deps.asksVersion === false ? () => () => undefined : cliVersion(config.command, deps) }
-  const worker = (ref: string, capabilities: string[], account?: Signed): Worker =>
+  const worker = (account: Signed, capabilities: string[]): Worker =>
     withMachine(
       {
-        ref,
+        ref: account.ref,
         runtime: 'claude-code',
-        concurrency: account ? (account.maxConcurrentAttempts ?? config.maxConcurrentAttempts) : 1,
-        login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
+        concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
+        login: account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
         // Whatever `sandbox` says now: the Host that died may have run the Attempt with it on.
         settle: (attempt, ended) => settleIn(config.root, attempt, ended, () => removeTemporary(temporaryDirectory(config.root, attempt), attempt)),
         async secrets() {
-          if (!account) return []
           // The names of scopes and tiers are the same for every login.
           if (account.tokenRef === undefined) return loginValues(join(account.configDir, LOGIN_FILE), ['scopes', 'subscriptionType', 'rateLimitTier'])
           try {
@@ -720,8 +716,8 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
           }
         },
         capabilities,
-        ...(account?.standby === undefined ? {} : { standby: account.standby }),
-        ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
+        ...(account.standby === undefined ? {} : { standby: account.standby }),
+        ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
         run(request) {
           return runAttempt({
             request,
@@ -731,13 +727,12 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
             turn: (turn) => goOnOrStart(config, running, turn, account),
           })
         },
-        ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
+        quota: (signal) => quotaOf(config, deps, account, signal),
       },
       config,
       account,
       deps.clocks,
     )
-  if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
   if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined))
     throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
   checkAccounts('claude-code', config.accounts)
@@ -747,23 +742,13 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   )
   return config.accounts.map((account, index) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
-    return worker(account.ref, [...account.capabilities, ...tiers], {
-      ...account,
-      configDir: configDirs[index]!,
-      named: asWritten(account.configDir ?? account.ref),
-    })
+    const signed = { ...account, configDir: configDirs[index]!, named: asWritten(account.configDir ?? account.ref) }
+    return worker(signed, [...account.capabilities, ...tiers])
   })
 }
 
-/**
- * What the operator does to sign a login in again; absent, that is the operator's own, which `claude` may put in the Keychain on
- * macOS, where it does not count with the sandbox on. It names a credential, never a value.
- */
-function signInAct(account?: Signed, onMac = false): string {
-  if (!account)
-    return onMac
-      ? 'list an Account in the claude-code row'
-      : 'run `claude` and log in; it is given no step until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds'
+/** What the operator does to sign an Account in again. It names a credential, never a value. */
+function signInAct(account: Signed): string {
   if (account.tokenRef === undefined) return `run ${signInWith(account.configDir)} over SSH, where the CLI cannot put the login in the Keychain`
   return `run \`claude setup-token\` and store the token as the credential ${account.tokenRef}`
 }
@@ -846,13 +831,13 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
  * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
  * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task and the whole record.
  */
-async function goOnOrStart(config: Settled, deps: Running, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
+async function goOnOrStart(config: Settled, deps: Running, turn: TurnContext, account: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
   const fresh = { ...turn, request: alone }
   if (continues === undefined) return turnOf(config, deps, fresh, account)
   const id = sessionOf(continues.attempt)
   // Without what the session used before, what this run uses could not be told.
-  const used = await usedBy(sessionFile(configDirOf(account), id))
+  const used = await usedBy(sessionFile(account.configDir, id))
   if (used === undefined) return turnOf(config, deps, fresh, account)
   const outcome = await turnOf(config, deps, turn, account, { id, used })
   const log = outcome.log ?? ''
@@ -861,33 +846,24 @@ async function goOnOrStart(config: Settled, deps: Running, turn: TurnContext, ac
   return { ...again, log: `${log}\n[the session of ${continues.attempt} could not be gone on in]\n${again.log ?? ''}` }
 }
 
-/** Where the CLI keeps the state of a login. */
-const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), '.claude')
-
 async function turnOf(
   config: Settled,
   deps: Running,
   { request, worktree, dir, signal, limit }: TurnContext,
-  account?: Signed,
+  account: Signed,
   earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
   const own = sessionOf(request.attempt)
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
-  const taken = sessionFile(configDirOf(account), own) !== undefined
+  const taken = sessionFile(account.configDir, own) !== undefined
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(taken ? [] : ['--session-id', own])]
   const text = prompt(request, worktree, limit)
   const onMac = seatbelt(config, deps)
-  // The operator's own login may be in the Keychain, which no setting here hides.
-  const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
-  const signed = account
-    ? await signIn(deps, account)
-    : inFile
-      ? { env: {} }
-      : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: ${signInAct(undefined, onMac)}` }
+  const signed = await signIn(deps, account)
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
-  const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
-  // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
-  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir, account.named] : [])]
+  const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? config.model
+  // With the sandbox off, only the tools are refused what is named, and of the logins only its own and the operator's of this CLI.
+  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), account.configDir, account.named]
   const named = [...hostHomes(), ...config.denyRead]
   const both = (paths: string[]) => paths.flatMap((path) => [path, resolved(path)])
   // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
@@ -942,7 +918,7 @@ async function turnOf(
   }
   if (config.sandbox) await refusePlugins(worktree, signal)
   const settings = {
-    ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
+    ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account.sessionDays),
     claudeMdExcludes: instructionsAbove(worktree, config.root),
     // The file is in view of the commands, so the token is not written there.
     ...(config.sandbox ? withoutPrograms(worktree, { ...env, CLAUDE_CODE_OAUTH_TOKEN: '' }) : {}),
@@ -977,7 +953,7 @@ async function turnOf(
   const durationMs = Math.round(performance.now() - from)
   const parsed = parse(log, started, request.produces)
   // A CLI stopped before its result leaves what it used in its session file. A file from before this run is not this run's.
-  const left = parsed.noResult && !taken ? since(earlier?.used, await usedBy(sessionFile(configDirOf(account), own))) : undefined
+  const left = parsed.noResult && !taken ? since(earlier?.used, await usedBy(sessionFile(account.configDir, own))) : undefined
   // Figures that add nothing are those of the earlier session, or of one that had no answer yet: they do not say this run was free.
   const used = parsed.noResult ? (left && left.inputTokens + left.outputTokens > 0 ? left : undefined) : since(earlier?.used, parsed.usage)
   const usage: WorkerResult['usage'] = { ...used, durationMs }
@@ -1004,7 +980,7 @@ async function turnOf(
         ...kept,
         ...(unavailable ? { unavailable } : {}),
         ...(blocked ? { blocked } : {}),
-        failure: clip(unavailable ? `${vendorPhrase(blocked ? 'blocked' : unavailable, 'claude', signInAct(account, onMac))}: ${ended}` : ended),
+        failure: clip(unavailable ? `${vendorPhrase(blocked ? 'blocked' : unavailable, 'claude', signInAct(account))}: ${ended}` : ended),
       }
     }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
@@ -1030,7 +1006,7 @@ async function turnOf(
       ...kept,
       ...unavailable,
       ...(blocked ? { blocked } : {}),
-      failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message),
+      failure: clip(kind ? `${vendorPhrase(blocked ? 'blocked' : kind, 'claude', signInAct(account))}: ${parsed.message}` : parsed.message),
     }
   }
   // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
