@@ -163,8 +163,8 @@ test('notes.show gives the notes of one project over MCP and the command line: o
   assert.match(await refusal(show({ project: 'garden', offset: 5 })), /^invalid_params: .*give note too/)
   assert.match(await refusal(show({ project: 'nowhere' })), /^not_found: project: there is no Project nowhere; those there are: garden, other/)
   for (const project of ['../outside', '..', 'garden/../other', '.git', ''])
-    for (const asked of [show({ project }), call(socketPath(home), 'notes.add', { project, by: 'operator', from: 'Codex', text: 'T' })])
-      assert.match(await refusal(asked), /^invalid_params: /, project)
+    for (const ask of [() => show({ project }), () => call(socketPath(home), 'notes.add', { project, by: 'operator', from: 'Codex', text: 'T' })])
+      assert.match(await refusal(ask()), /^invalid_params: /, project)
   // The largest answer there is: three notes of what takes most room as JSON.
   for (const note of ['handoff', 'coordinator', 'memory']) write(`projects/garden/${note}.md`, '\u0001'.repeat(70_000))
   assert.equal((await show({ project: 'garden' })).notes.length, 3)
@@ -867,8 +867,9 @@ test('a text, a reason and a note over their limits, a secret and an odd file ar
 test('a note that the Host may not open is refused with the code of the system, and in no word of the file', { timeout: 300_000 }, async (t) => {
   const { add, show, home } = await site(t, { [COORDINATOR]: 'zebrafish\n' })
   chmodSync(join(home, COORDINATOR), 0)
-  for (const asked of [show({ project: 'garden', note: 'coordinator' }), add({ text: 'T' })])
-    assert.equal(await refusal(asked), `refused: ${COORDINATOR} could not be read (EACCES)`)
+  // Each is asked in its turn: a refusal that comes before anything awaits it would end the test.
+  for (const ask of [() => show({ project: 'garden', note: 'coordinator' }), () => add({ text: 'T' })])
+    assert.equal(await refusal(ask()), `refused: ${COORDINATOR} could not be read (EACCES)`)
 })
 
 test('notes.change replaces the one passage that reads so and removes another, over the socket, MCP and the command line: every other byte stays, and each change is a commit of that file alone', {
