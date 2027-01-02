@@ -9,7 +9,6 @@ let D,
   awaited = false,
   timer,
   shownAcc,
-  shownAsk,
   sending = false,
   turn = 0,
   opener,
@@ -21,10 +20,8 @@ let D,
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),
   hm = (t) => z({ hour: '2-digit', minute: '2-digit' }).format(new Date(t)),
-  dm = (t) =>
-    z({ day: 'numeric', month: 'short', year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(
-      new Date(t),
-    ),
+  dm = (t, month = 'short') =>
+    z({ day: 'numeric', month, year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(new Date(t)),
   moment = (t) => hm(t) + ', ' + dm(t),
   // The day of a time, or a day alone, which is the same day wherever the page is read.
   noon = (d) => d + 'T12:00',

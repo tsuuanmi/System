@@ -102,6 +102,8 @@ interface Result {
   at: string
   /** It is `done` for more than seven days and has no word on its use: it counts as not used. No file says so. */
   unused?: true
+  /** The moment from which it counts as not used, while it is `done` without a word and that is still to come. */
+  unusedFrom?: string
 }
 /** Whether a result of this kind is built, so that its use is asked for once it is done. */
 export const isBuilt = (kind: string) => kind === 'development' || kind === 'operations'
@@ -352,7 +354,11 @@ export function resultOf(project: string, value: unknown, now: number): Result |
       at: whenOf(value.at, 'at'),
     }
     const { answer, done_at: doneAt } = value
-    if (result.state === 'done' && isBuilt(result.kind) && isTime(doneAt) && now - Date.parse(doneAt) > UNUSED_AFTER_MS) result.unused = true
+    if (result.state === 'done' && isBuilt(result.kind) && isTime(doneAt)) {
+      const from = Date.parse(doneAt) + UNUSED_AFTER_MS
+      if (now > from) result.unused = true
+      else result.unusedFrom = new Date(from).toISOString()
+    }
     if (isMap(answer) && (isDay(answer.at) || isTime(answer.at))) answeredAt.set(result, answer.at as string)
     return result
   } catch (error) {

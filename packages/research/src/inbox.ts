@@ -201,6 +201,7 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
       if (!Object.hasOwn(resultTakes(result), press.said)) return
       result.state = press.said
       delete result.unused
+      delete result.unusedFrom
       answeredAt.set(result, press.at)
       return
     }

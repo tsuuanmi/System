@@ -78,8 +78,8 @@ const resets = (a, sub) => {
     : ''
 }
 
-// The dialog of an Account. One that only `status` names, as signed out, has no more than that. The pane of Home, where `pane` says whether
-// it is one to sign in ("sign") or one that was pressed among the Accounts ("acc"), leaves the fields to the dialog.
+// The dialog of an Account. One that only `status` names, as signed out, has no more than that. Home, where `pane` says whether it is one
+// to sign in ("sign"), whose head stands above this, or one that was pressed among the Accounts ("acc"), leaves the fields to the dialog.
 const accHtml = (r, pane) => {
   const a = D.accounts.find((x) => x.ref === r),
     sub = (t) => `<h2>${t}</h2>`,
@@ -88,7 +88,7 @@ const accHtml = (r, pane) => {
     says = a ? state(a) : gone(r),
     top =
       pane === 'sign'
-        ? paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
+        ? dim(who) + loginLink(r)
         : sub(e(name)) +
           dim(who) +
           (!a || (a.state === 'signed-out' && !a.saved) ? bad(says) : dim(says)) +

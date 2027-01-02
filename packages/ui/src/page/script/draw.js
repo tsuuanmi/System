@@ -19,6 +19,7 @@ const key = (x) => {
   if (!x || x === document.body) return
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
+  if (x.tagName === 'H2' && x.closest('.pane')) return '.pane h2'
   if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
   if (x.tagName === 'SUMMARY') {
     const k = x.parentElement.dataset.note
@@ -55,7 +56,7 @@ const draw = () => {
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // What is a page of its own on a phone names its Project itself.
-  const one = !wide() && (r === 'goals' ? openIn(places()) : r === 'operations' && { x: productAt() })
+  const one = !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: productAt() })
   $('pj').innerHTML = one?.x || one?.task ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
@@ -72,11 +73,9 @@ const draw = () => {
   bars()
   dims()
   fade()
-  // The question stands beside the list of Home, with no dialog over it there.
-  if (wide() && r === 'home' && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
   if (back) {
-    if (back.tagName === 'H1') back.tabIndex = -1
+    if (/^H[12]$/.test(back.tagName)) back.tabIndex = -1
     back.focus({ preventScroll: true })
     // The place in a field where the operator writes.
     if (tagName === 'TEXTAREA') back.setSelectionRange?.(selectionStart, selectionEnd)

@@ -11,6 +11,7 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 | The top of the list of Goals | **New direction**: choose the Project, write what you want to find out, and press Start. That approves it at once |
 | A goal, which is a direction | Proposed: **Approve** or **Not now**. Approved: **Pause**. Paused: **Approve** |
 | A goal and a Topic | **Feedback**, and Send |
+| Home, where each thing that waits [opens](what-it-shows.md#home) | A proposed direction, a proposed result and one that is done, both of development or operations: what stands below for it |
 | A proposed result, in **For you** of its goal or of what has none, and at its Topic | An insight: **Use** or **Drop**. Of development and operations: **Approve**, **Later** or **Drop** |
 | A result of development or operations that is done, at its Topic | **Used** or **Not used**. After seven days without a press it says "Not used" and keeps both ([how that is counted](../../research/docs/directions.md#hand-in-what-the-operator-said)) |
 | An answered result | **Change**, which brings its buttons back. An insight that is done has none |

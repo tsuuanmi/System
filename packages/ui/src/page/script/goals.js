@@ -33,6 +33,12 @@ const places = () => {
     // A question that is asked now stands at its Topic.
     asks = new Set(asksNow(trees.flatMap(([, L]) => L)).map((q) => q.work)),
     others = new Map(),
+    // The goal of a Topic, also one that is not shown: its name goes with the Topic.
+    goalOf = (t) => {
+      const d = by.get(`${t.project}/${t.outline?.direction}`) || lists.get(t.key)
+      t.goal = d?.title
+      return d
+    },
     put = (d, sure, kind, x) => {
       if (d && mine(d)) return d[kind].push(x)
       if (!mine(x)) return
@@ -53,8 +59,7 @@ const places = () => {
     }
   for (const d of [...every].sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state)))
     for (const k of d.names) if (!lists.has(k)) lists.set(k, d)
-  for (const t of trees.flatMap(([, L]) => L))
-    put(by.get(`${t.project}/${t.outline?.direction}`) || lists.get(t.key), !unlined(t) && !unstudied(t.project, GOALS), 'topics', t)
+  for (const t of trees.flatMap(([, L]) => L)) put(goalOf(t), !unlined(t) && !unstudied(t.project, GOALS), 'topics', t)
   for (const t of D.tasks.filter((t) => !asks.has(t.id))) {
     const [project, id] = (t.goal || '').split('/')
     put(by.get(t.goal), t.works && !(t.goal && unstudied(project, GOALS, id)), 'tasks', t)

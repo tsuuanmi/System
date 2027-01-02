@@ -92,32 +92,29 @@ const keptAs = (r) => `${r.project}/${r.topic}/${r.id ?? '#' + r.what}`,
     return now
   }
 
+// What a result says of itself, with its state at the right; without `what` where that is the title above this.
+const resultSays = (r, what = true) =>
+  factRow(
+    `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p>${what ? `<p><b>${asText(r.what)}</b></p>` : ''}${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
+    isSent(resultKey(r)) ? `<span role="status">${SENDING}</span>` : r.state === 'proposed' ? '' : stateSays(r),
+  )
+
 // A result with its answers, and `t` its Topic where the page is not that of the Topic.
 const resultHtml = (r, t) =>
-  `<div class="came"${r.id ? ` id="result-${e(resultKey(r))}"` : ''}>${
+  `<div class="came"${r.id ? ` tabindex="-1" id="result-${e(resultKey(r))}"` : ''}>${
     t
       ? `<p class="tp"><a class="near it"${r.id ? ` id="from-${e(resultKey(r))}"` : ''} href="${e(topicTo(t))}"><span class="t">${e(bare(t.title))}</span></a></p>`
       : ''
-  }${factRow(
-    `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
-    isSent(resultKey(r))
-      ? `<span role="status">${SENDING}</span>`
-      : r.state === 'proposed'
-        ? ''
-        : r.state === 'unknown'
-          ? 'State not known'
-          : r.unused || r.state === 'unused'
-            ? USE.unused
-            : cap1(r.state),
-  )}${resultButtons(r)}</div>`
+  }${resultSays(r)}${resultButtons(r)}</div>`
 
-// The results of these Topics that can be answered, and those answered since the page was opened: the best evidence first, an insight last.
+// The results of these Topics that can be answered, and those answered since the page was opened.
 const LEVELS = ['high', 'moderate', 'low', 'very low'],
+  // The best evidence first, an insight last.
+  rankOf = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
   takesAnswer = (r) => r.state === 'proposed' && !!own(ANSWERS, r.kind),
   forYou = (L) => {
-    const rank = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
-      all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => takesAnswer(r) || isKept(r))
-    return inPlace(all.sort((a, b) => rank(a) - rank(b)))
+    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => takesAnswer(r) || isKept(r))
+    return inPlace(all.sort((a, b) => rankOf(a) - rankOf(b)))
       .map((r) => resultHtml(r, r.t))
       .join('')
   }
