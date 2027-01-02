@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
+import type { WorkView } from '@system/api'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
 import { destinationRepository, ghRun, publicationBody, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
 import { fold, type WorkRecord } from '../src/record.ts'
@@ -217,7 +218,13 @@ test('publishing renders the pinned Task and inert Worker statements, and record
         await git(remote, ['update-ref', '-d', 'refs/heads/held'])
       })
       behave.worker = adds()
-      await refuses('held at one address', at('changes'), { ref: held.commit }, { addresses: [remote, lacking] })
+      // The other address is empty: it lacks the commit before the held one too.
+      await refuses(
+        'held at one address',
+        new RegExp(`holds 2 commits that origin lacks .*; besides, .*${at('changes').source}`),
+        { ref: held.commit },
+        { addresses: [remote, lacking] },
+      )
     },
   )
   await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async (t) => {
@@ -247,7 +254,10 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
     })
     behave.worker = adds()
-    await opens(merged)
+    // The merge itself was never pushed: that is told, and no login value, since what is behind it is held.
+    const [first] = (await publication((await submit({ ref: merged })).work)).publication!.attempts
+    assert.match(first!.reason!, new RegExp(`holds 1 commit that .* the first of them ${merged}; (?!.*besides)`))
+    await opens(held.commit)
     assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
   })
@@ -737,6 +747,40 @@ test('a publication records what became of its push and its pull request', { tim
     const [first] = (await repairOf(original.id).finally(unhook)).publication!.attempts
     assert.equal(first!.outcome, 'failed')
     assert.match(first!.reason!, /a rule refuses this[^]*pre-receive hook declined/)
+  })
+
+  await t.test('commits of the base that were never pushed stay here until a person pushes them, and then the same Work is published', async (t) => {
+    const first = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'private.txt', 'private')
+    const base = await change(first, 'private.txt', 'private too')
+    const opened = github().prs.length
+    const tried = async (view: Promise<WorkView>) => (await view).publication!.attempts.at(-1)!
+    // The remote fetches it: a push from the checkout, also one by path, can leave a tracking ref there that tells of it.
+    const push = (commit: string) => git(remote, ['fetch', '--quiet', '--no-tags', repo, `${commit}:refs/heads/private`])
+    t.after(() => git(remote, ['update-ref', '-d', 'refs/heads/private']))
+    behave.worker = adds({ report })
+    const { work: id } = await submit({ ref: base.commit })
+    const says = (count: string, commit: string) =>
+      `the base of Work ${id} holds ${count} that origin lacks on its branches and tags, the first of them ${commit}; nothing was pushed: push what may leave this machine to a branch of origin, then run \`system work publish --work ${id}\``
+
+    const { outcome, reason, commit } = await tried(publication(id))
+    assert.deepEqual([outcome, reason, commit], ['failed', says('2 commits', first.commit), undefined])
+    const { candidate, integration } = work.show(id)!
+    assert.equal(await resolve(remote, `refs/heads/system/${id}`), undefined, 'nothing is pushed')
+    assert.equal(github().prs.length, opened, 'no pull request is opened')
+    assert.deepEqual([integration.state, await resolve(repo, `refs/heads/system/${id}`)], ['done', candidate!.commit], 'the branch stays here')
+
+    await push(first.commit)
+    assert.equal((await tried(work.publish(id))).reason, says('1 commit', base.commit))
+    await push(base.commit)
+    assert.equal(await resolve(repo, 'refs/remotes/origin/private'), undefined)
+    const last = await tried(work.publish(id))
+    assert.deepEqual([last.outcome, last.commit], ['opened', candidate!.commit], last.reason)
+    assert.equal(await resolve(remote, `refs/heads/system/${id}`), candidate!.commit)
+
+    // Nothing is left to push, so what the remote holds of the base does not matter any more.
+    for (const gone of ['private', `system/${id}`]) await git(remote, ['update-ref', '-d', `refs/heads/${gone}`])
+    const again = await tried(work.publish(id))
+    assert.deepEqual([again.outcome, again.number], ['found', last.number], again.reason)
   })
 
   // A push whose answer is lost leaves no commit in the record, so the next try pushes again.

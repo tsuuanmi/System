@@ -554,6 +554,8 @@ test('a review goes to no Account that wrote a commit of the change, under its r
   behave.check = passes
   // A commit of a Work this Host does not hold bars nobody and does not stop the review.
   const foreign = await commit(earlier.candidate!, 'w-0123456789abcdef')
+  await git(repo, ['push', 'origin', `${foreign.commit}:refs/heads/foreign`])
+  t.after(() => git(repo, ['push', 'origin', ':refs/heads/foreign']))
   const later = await publication((await write('later/1', foreign.commit)).id)
   // A person pushed last, so no writer may read it.
   const human = await change(later.candidate!, 'human.txt')

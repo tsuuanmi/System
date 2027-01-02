@@ -8,6 +8,8 @@ covers: [packages/work/src/publish.ts]
 
 ## What refuses it
 
+**A commit that was never pushed stays on the machine.** The first push of a Work sends only its own change. When its base holds a commit that is on no branch or tag of the remote, or of one of its push addresses, nothing is pushed and no pull request is opened. The reason names how many there are and the first of them. The tracking refs of the checkout do not count: the Host asks the remote, and when it cannot, the reason says that. Push what may leave the machine to a branch of the remote, then publish again. This holds also for a base that an earlier Work left here, and for one whose branch was deleted on the remote.
+
 Before anything is pushed or posted, the Host asks every Worker for its current login values (`secrets()`) and looks for each in:
 
 - every commit that the push would send: its added lines, the names of added and renamed files, its author, committer and message;
