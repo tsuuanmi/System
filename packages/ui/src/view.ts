@@ -290,13 +290,14 @@ export function view(answers: Answers) {
         readAt: quota!.observedAt,
       })),
     })),
-    schedules: (host?.schedules ?? []).map(({ name, paused, nextAt, last, reason, trouble }) => {
+    schedules: (host?.schedules ?? []).map(({ name, paused, nextAt, last, held, reason, trouble }) => {
       const work = last && works.get(last.work)
       return {
         name,
         project: work?.project,
         paused,
         nextAt,
+        held: held?.topics,
         reason: short(reason),
         last: last?.status,
         troubles: (trouble ?? []).map(({ message }) => message),

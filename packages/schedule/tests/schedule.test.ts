@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
+import { heldTopics } from '../../research/src/rounds.ts'
 import { localCalendar } from '../src/calendar.ts'
 import { apply, createSchedules, parseCalendar, parseTimes, validateSchedules, type ScheduleService } from '../src/index.ts'
 
@@ -684,6 +685,194 @@ test('a paused Schedule asks nothing, not even what waited, and taken up again i
     assert.ok(h.saved().pending)
     assert.deepEqual(await waits(h, 1, 'a request without a receipt'), [admitted ? ['schedule/nightly/1', 'c'] : ['schedule/nightly/0', 'a']])
   }
+})
+
+/** The Project `P` with the files of research in which three results of the direction `tides` wait, and a row that counts them as the Host does. */
+function holding(t: TestContext) {
+  const h = harness(t)
+  const put = (path: string, text: string) => {
+    const file = join(h.home, 'projects/P/research', path)
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, text)
+  }
+  const outcomes = (...states: string[]) =>
+    put('outcomes.yml', JSON.stringify(states.map((state, n) => ({ id: `O${n}`, topic: 'tables', kind: 'development', what: 'x', state, at: '2026-12-20' }))))
+  for (const [topic, direction] of [
+    ['tables', 'tides'],
+    ['pools', 'tides'],
+    ['gusts', 'winds'],
+  ])
+    put(`topics/${topic}.yml`, JSON.stringify({ title: topic, direction }))
+  // That of the Questions without a Topic in their name has an outline without a direction.
+  put('topics/nightly.yml', JSON.stringify({ title: 'nightly' }))
+  for (const direction of ['tides', 'winds']) put(`directions/${direction}.yml`, JSON.stringify({ title: direction, state: 'approved' }))
+  outcomes('proposed', 'proposed', 'proposed')
+  for (const file of ['a', 'c']) rmSync(join(h.questions, `${file}.yml`))
+  const questions = (...files: string[]) => files.forEach((file) => writeFileSync(join(h.questions, `${file}.yml`), `title: ${file}\n`))
+  Object.assign(h.io, { held: async (project: string, topics: string[]) => heldTopics(h.home, project, topics, 3) })
+  return { ...h, put, outcomes, questions, titles: () => h.submitted.map(({ task }) => task.title) }
+}
+const WAIT = "3 results of its direction wait for the operator's answer"
+
+test('a Schedule passes over the Questions of a direction that holds, asks the others in their order, and asks one passed over at its next turn', async (t) => {
+  const h = holding(t)
+  h.questions('a', 'gusts--one', 'm', 'pools--one', 'tables--one', 'z')
+  const row = await h.begin()
+  const fire = async (now: string) => {
+    await h.turn(row, now, String(Number(now) + 1).padStart(2, '0'))
+    for (const work of h.works.values()) work.status = 'succeeded'
+  }
+  for (const now of ['03', '04', '05', '06', '07']) await fire(now)
+  assert.deepEqual(h.titles(), ['a', 'gusts--one', 'm', 'z', 'a'])
+  const topics = [
+    { topic: 'pools', why: WAIT },
+    { topic: 'tables', why: WAIT },
+  ]
+  assert.deepEqual([row.status()[0]!.held, row.status()[0]!.reason], [{ topics }, undefined], 'it is told, and that is no rest')
+  assert.equal(h.saved().rests, undefined)
+  await fire('08')
+  await fire('09')
+  h.outcomes('proposed', 'later', 'proposed')
+  await fire('10')
+  await fire('11')
+  assert.deepEqual(h.titles().slice(5), ['gusts--one', 'm', 'pools--one', 'tables--one'])
+  assert.equal(row.status()[0]!.held, undefined)
+  // What cannot be read holds, and says so; a Topic without a direction never does.
+  h.put('outcomes.yml', 'secret: [')
+  h.put('topics/gusts.yml', 'secret: [')
+  for (const now of ['12', '13', '14']) await fire(now)
+  assert.deepEqual(h.titles().slice(9), ['z', 'a', 'm'])
+  const why = row.status()[0]!.held!.topics.map(({ topic, why }) => `${topic}: ${why}`)
+  assert.match(
+    why.join('\n'),
+    /^gusts: its outline cannot be used: is not YAML .*\npools: research\/outcomes\.yml cannot be used: is not YAML .*\ntables: research\/outcomes\.yml cannot/,
+  )
+  assert.doesNotMatch(why.join(), /secret/)
+})
+
+test('with only Questions of a direction that holds each due time is recorded as resting, which is no trouble, no missed and no unreported time, and a retry and a stored request go out all the same', async (t) => {
+  const h = holding(t)
+  h.questions('tables--one', 'tables--two')
+  h.outcomes()
+  let row = await h.begin()
+  await h.turn(row, '03', '04')
+  await h.turn(row, '04', '05')
+  await h.turn(row, '05', '06')
+  assert.equal(row.status()[0]!.trouble![0]!.kind, 'overrun')
+  h.outcomes('proposed', 'proposed', 'proposed')
+  // The Work fails while the direction holds: it is asked once more.
+  await h.end(row, 'w-1', 'failed')
+  assert.deepEqual(
+    h.submitted.map(({ key }) => key),
+    ['schedule/nightly/0', 'schedule/nightly/0/retry'],
+  )
+  await h.end(row, 'w-2', 'succeeded')
+  await h.turn(row, '06', '07')
+  await h.turn(row, '07', '08')
+  const held = { restsSince: utc('06'), topics: [{ topic: 'tables', why: WAIT }] }
+  const { nextAt, held: told, reason, trouble } = row.status()[0]!
+  assert.deepEqual([nextAt, told, reason, trouble], [utc('08'), held, undefined, undefined], 'nor does the trouble from before stay')
+  row = h.rows()
+  assert.deepEqual(row.status()[0]!.held, held, 'a restart keeps it')
+  // Every hour of the day.
+  h.calendar(async (_, list) => {
+    const first = new Date(list ? Date.parse(list.after) : h.io.now()).getUTCHours() + 1
+    const hours = Array.from({ length: Math.min(list?.count ?? 1, 24 - first) }, (_, n) => String(first + n).padStart(2, '0'))
+    return hours.map((hour, n) => `${n ? `Iter. #${n + 1}` : 'Next elapse'}: Mon 2026-12-21 ${hour}:00:00 UTC\n`).join('')
+  })
+  const since = { since: utc('06'), until: utc('08') }
+  const [times] = await row.history(since)
+  assert.deepEqual(times, {
+    name: 'nightly',
+    due: 2,
+    unreported: 0,
+    unreportedAt: [],
+    gaps: [
+      {
+        kind: 'resting',
+        since: utc('06'),
+        until: utc('07'),
+        count: 2,
+        message: `The due times from ${utc('06')} through ${utc('07')}, 2 in all, asked nothing, because each Question rests with its direction: tables: ${WAIT}`,
+      },
+    ],
+  })
+  // A release that does not know the kind reads every gap it finds: it could not answer a report with this one.
+  assert.deepEqual(
+    h.saved().gaps.map(({ kind }: { kind: string }) => kind),
+    ['overrun'],
+  )
+  // The admission is uncertain, and the direction holds again before the request is sent once more.
+  h.outcomes('proposed')
+  h.answer(() => {
+    throw new ApiError('internal', 'lost receipt')
+  })
+  await h.turn(row, '08', '09')
+  h.answer()
+  h.outcomes('proposed', 'proposed', 'proposed')
+  await h.pass(row, 60_000)
+  assert.deepEqual(
+    h.submitted.slice(2).map(({ key, task }) => [key, task.title]),
+    Array(2).fill(['schedule/nightly/1', 'tables--two']),
+  )
+  assert.equal(row.status()[0]!.held, undefined)
+  // One that rests anew is a gap of its own: a Work was asked in between.
+  await h.end(row, 'w-4', 'succeeded')
+  await h.turn(row, '09', '10')
+  assert.deepEqual(
+    h.saved().rests.map(({ since, count }: { since: string; count: number }) => [since, count]),
+    [
+      [utc('06'), 2],
+      [utc('09'), 1],
+    ],
+  )
+  assert.equal(row.status()[0]!.held!.restsSince, utc('09'))
+  const spans = () => h.saved().rests.map(({ since, until }: { since: string; until: string }) => `${since.slice(11, 13)}-${until.slice(11, 13)}`)
+  h.outcomes()
+  await h.turn(row, '10')
+  await h.end(row, 'w-5', 'succeeded')
+  h.outcomes('proposed', 'proposed', 'proposed')
+  await h.turn(row, '11')
+  assert.deepEqual(spans(), ['06-07', '09-09', '11-11'])
+  // Nor does one reach over the times at which no Host ran.
+  h.at('15')
+  row = h.rows()
+  row.start()
+  await row.tick()
+  await h.turn(row, '16')
+  await row.stop()
+  assert.deepEqual(spans(), ['06-07', '09-09', '11-12', '16-16'])
+  // Another release asked meanwhile, and left what it does not know.
+  writeFileSync(h.state, JSON.stringify({ ...h.saved(), next: 7 }))
+  assert.equal(h.rows().status()[0]!.held, undefined)
+  const paused = await h.begin([{ ...declaration, paused: true }])
+  assert.deepEqual([paused.status()[0]!.held, h.saved().held], [undefined, undefined])
+})
+
+test('of very many held Topics the first 100 are named and the others counted, a record stays short, and a stop ends the reading without using up the due time', async (t) => {
+  const h = harness(t)
+  for (let n = 100; n < 205; n++) writeFileSync(join(h.questions, `t${n}--one.yml`), 'title: x\n')
+  for (const file of ['a', 'c']) rmSync(join(h.questions, `${file}.yml`))
+  Object.assign(h.io, { held: async (_: string, topics: string[]) => topics.map((topic) => ({ topic, why: WAIT })) })
+  const row = await h.begin()
+  await h.turn(row, '03', '06')
+  const { topics, omitted } = row.status()[0]!.held!
+  assert.deepEqual([topics.length, topics[99]!.topic, omitted], [100, 't199', 5])
+  assert.equal(h.saved().rests[0].detail.length, 300)
+  let reading!: () => void
+  const begun = new Promise<void>((done) => (reading = done))
+  const held = (_: string, topics: string[], signal: AbortSignal) =>
+    new Promise((done) => {
+      signal.addEventListener('abort', () => done(topics.map((topic) => ({ topic, why: 'ended' }))))
+      reading()
+    })
+  Object.assign(h.io, { held })
+  h.at('06', '09')
+  const last = h.rows()
+  const turn = last.tick()
+  await begun
+  await Promise.all([last.stop(), turn])
+  assert.deepEqual([h.saved().nextAt, h.saved().rests.length], [utc('06'), 1])
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
@@ -1658,7 +1847,7 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
   const at = '2199-01-01 00:00:00'
   const make = () => {
     let row!: ScheduleService
-    const ctx = { work: h.io.work, provide: (_: string, service: ScheduleService) => (row = service), effect: () => {} }
+    const ctx = { work: h.io.work, get: () => undefined, provide: (_: string, service: ScheduleService) => (row = service), effect: () => {} }
     apply(ctx as unknown as Parameters<typeof apply>[0], { schedules: [{ ...declaration, at }] })
     return row
   }

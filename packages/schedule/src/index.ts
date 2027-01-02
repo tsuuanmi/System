@@ -20,8 +20,14 @@ interface Io {
   work: Pick<WorkService, 'submit' | 'show'>
   now(): number
   calendar: Calendar
+  /** Those of these Topics whose direction holds, each with why. Without it none does. */
+  held?(project: string, topics: string[], signal: AbortSignal): Promise<Held[]>
   /** What the Host keeps when an edit makes the row anew. Without it, the row begins with a Host of its own. */
   host?: Serving
+}
+interface Held {
+  topic: string
+  why: string
 }
 /** How the turns of a Schedule went since its last settled time. */
 interface Turns {
@@ -71,6 +77,10 @@ const stateSchema = z.object({
   /** The expressions the Schedule ran under, each from the time it was adopted until it was replaced or the Schedule removed. */
   cadences: z.array(z.object({ at: text, since: time, until: time.optional() })).optional(),
   gaps: z.array(gapSchema).optional(),
+  /** The gaps of the kind `resting`, apart: a release that does not know it could answer no work report with one in `gaps`. */
+  rests: z.array(gapSchema).optional(),
+  /** What the last Firing passed over, and since when there is nothing else to ask. `firing` was the next one then: a release that does not know this field moves only `next`. */
+  held: z.object({ firing: whole, topics: z.array(z.object({ topic: text, why: text })), omitted: whole.optional(), restsSince: time.optional() }).optional(),
   /** Set when the time before it cannot be told: older records were dropped, or the file was written without a record. */
   recordedSince: time.optional(),
   /** The first due time not settled yet: `nextAt`, or while that is not known the last due time that was. */
@@ -118,6 +128,8 @@ const LIST_SIZE = 1000
 const LIST_PAGES = 100
 /** How many refused files a reason names. */
 const REFUSED_SHOWN = 10
+/** How many held Topics are named. */
+const HELD_SHOWN = 100
 const iso = (time: number) => new Date(time).toISOString()
 /** Milliseconds on a clock that only goes forward, for the waits. */
 const elapsed = () => performance.now()
@@ -184,6 +196,9 @@ function contentsOf(state: State): string {
   return `${JSON.stringify(state, null, 2)}\n`
 }
 
+/** Every due time without a Work of its own, in their order. */
+const gapsOf = ({ gaps = [], rests = [] }: State) => (rests.length ? [...gaps, ...rests].sort((a, b) => Date.parse(a.since) - Date.parse(b.since)) : gaps)
+
 const joined = (...reasons: (string | undefined)[]) => reasons.filter((reason) => reason !== undefined).join('; ') || undefined
 
 function explain(state: State, change: Reasons): void {
@@ -209,13 +224,30 @@ function writeState(path: string, contents: string): void {
   renameSync(temporary, path)
 }
 
+/** The due time since which no Question was left to ask, unless one was asked after it. */
+const restsSince = ({ held, next }: State) => (held?.firing === next ? held.restsSince : undefined)
+/** What was passed over, as it is told. What another release left of a rest is not. */
+function heldOf(state: State): Pick<Result<'host.status'>['schedules'][number], 'held'> {
+  if (!state.held || (state.held.restsSince !== undefined && restsSince(state) === undefined)) return {}
+  const { firing: _, ...held } = state.held
+  return { held }
+}
+
 /** Add one gap and drop what is too old or too many, moving the start of the record past what was dropped. */
 function record(state: State, gap: Gap, now: number): void {
-  const gaps = state.gaps ?? []
+  const list = gap.kind === 'resting' ? 'rests' : 'gaps'
+  const gaps = state[list] ?? []
   const previous = gaps.at(-1)
   // Only skips under the same cadence can cover every due time between them.
   const cadence = state.cadences?.at(-1)
-  if (gap.kind === 'overrun' && previous?.kind === 'overrun' && previous.work === gap.work && cadence && previous.since >= cadence.since) {
+  const isSame =
+    gap.kind === 'overrun'
+      ? previous?.kind === 'overrun' && previous.work === gap.work
+      : gap.kind === 'resting' &&
+        previous?.detail === gap.detail &&
+        restsSince(state) !== undefined &&
+        !state.gaps?.some(({ until }) => until > previous!.until)
+  if (isSame && previous && cadence && previous.since >= cadence.since) {
     previous.until = gap.until
     previous.count = (previous.count ?? 1) + 1
   } else gaps.push(gap)
@@ -223,7 +255,7 @@ function record(state: State, gap: Gap, now: number): void {
   const drop = (until: string) => {
     if (state.recordedSince === undefined || state.recordedSince < until) state.recordedSince = until
   }
-  state.gaps = gaps.filter((entry, index) => {
+  state[list] = gaps.filter((entry, index) => {
     if (entry.until >= oldest && index >= gaps.length - GAP_LIMIT) return true
     drop(entry.until)
     return false
@@ -282,7 +314,7 @@ function rest(state: State, name: string, now: number, work: Io['work']): void {
     // Nor is it told as one that failed after its retry.
     state.settledFiring = state.last.firing
   }
-  for (const key of ['nextAt', 'lookup', 'reason', 'reasons', 'refusedFiles', 'trouble', 'skipped'] as const) delete state[key]
+  for (const key of ['nextAt', 'lookup', 'reason', 'reasons', 'refusedFiles', 'trouble', 'skipped', 'held'] as const) delete state[key]
 }
 
 /** Whether the file was last written without keeping the record, so due times may have passed unrecorded. */
@@ -305,6 +337,8 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
       return `${span} passed while an earlier turn of the Schedule was not finished or its state could not be written; one late Firing at most stands for them.`
     case 'idle':
       return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
+    case 'resting':
+      return `${span}${count === undefined ? '' : `, ${count} in all,`} asked nothing, because each Question rests with its direction: ${detail}`
     case 'dropped':
       return `${span} fired nothing: the cadence or the time zone was changed, or the Schedule paused or removed, first.`
   }
@@ -490,40 +524,66 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   function refused(entry: (typeof entries)[number], due: string | undefined, error: unknown): void {
     if (due !== undefined) record(entry.state, { kind: 'refused', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
   }
-  /** The request of the next Question. Every file is read afresh, so that each refused one is named at each Firing. */
-  async function question({ plan, state }: (typeof entries)[number]): Promise<Pick<Pending, 'file' | 'request'> & { refusedFiles?: string }> {
+  /**
+   * The request of the next Question that may be asked, or none where the direction of each holds. Every file is read afresh, so that each
+   * refused one is named at each Firing.
+   */
+  async function question({
+    plan,
+    state,
+  }: (typeof entries)[number]): Promise<{ next?: Pick<Pending, 'file' | 'request'>; held: Held[]; refusedFiles?: string }> {
     const directory = join(io.home, 'projects', plan.project, 'schedules', plan.name)
-    type Found = { file: string; task: Record<string, unknown> }
-    let first: Found | undefined
-    let next: Found | undefined
+    const found: { file: string; task: Record<string, unknown>; topic: string }[] = []
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
       if (entry.refusal !== undefined) {
         if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
-      } else {
-        first ??= entry
-        if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
-      }
+      } else found.push({ file: entry.file, task: entry.task, topic: topicIn(entry.file) ?? plan.name })
     }
     if (refusedCount > REFUSED_SHOWN) refusals.push(`and ${refusedCount - REFUSED_SHOWN} more`)
-    const found = next ?? first
-    if (!found) throw new Error(refusals.join('; ') || `${directory}: Question directory is empty`)
-    const { file, task } = found
+    if (!found.length) throw new Error(refusals.join('; ') || `${directory}: Question directory is empty`)
+    const held = (await io.held?.(plan.project, [...new Set(found.map(({ topic }) => topic))], stopping.signal)) ?? []
+    const free = found.filter(({ topic }) => !held.some((one) => one.topic === topic))
+    const next = free.find(({ file }) => state.lastQuestion === undefined || file > state.lastQuestion) ?? free[0]
+    const answer = { held, ...(refusals.length ? { refusedFiles: refusals.join('; ') } : {}) }
+    if (!next) return answer
+    const { file, task } = next
     const topic = TOPICAL.includes(plan.workflow) ? topicIn(file) : undefined
     return {
-      ...(refusals.length ? { refusedFiles: refusals.join('; ') } : {}),
-      file,
-      request: {
-        workflow: plan.workflow,
-        project: plan.project,
-        ...(plan.tier === undefined ? {} : { tier: plan.tier }),
-        ...(plan.reports === undefined ? {} : { reports: plan.reports }),
-        ...(topic === undefined ? {} : { topic }),
-        task,
+      ...answer,
+      next: {
+        file,
+        request: {
+          workflow: plan.workflow,
+          project: plan.project,
+          ...(plan.tier === undefined ? {} : { tier: plan.tier }),
+          ...(plan.reports === undefined ? {} : { reports: plan.reports }),
+          ...(topic === undefined ? {} : { topic }),
+          task,
+        },
       },
     }
   }
+  /** The Schedule is late no more: nothing runs that it waits for. */
+  function onTime(state: State): void {
+    delete state.skipped
+    state.trouble = state.trouble?.filter((item) => item.kind !== 'overrun' && item.kind !== 'missed')
+  }
+  /** Settle a due time at which the direction of each Question holds. Neither is a fault, nor what came before it. */
+  function settleRest({ state }: (typeof entries)[number], at: string, due: string | undefined, held: Held[]): void {
+    const detail = held.map(({ topic, why }) => `${topic}: ${why}`).join('; ')
+    if (due !== undefined) record(state, { kind: 'resting', since: due, until: due, count: 1, detail: detail.slice(0, 300) }, io.now())
+    state.held = { ...heldNow(state, held), restsSince: restsSince(state) ?? at }
+    delete state.nextAt
+    onTime(state)
+    explain(state, { firing: undefined })
+  }
+  const heldNow = ({ next }: State, held: Held[]) => ({
+    firing: next,
+    topics: held.slice(0, HELD_SHOWN),
+    ...(held.length > HELD_SHOWN ? { omitted: held.length - HELD_SHOWN } : {}),
+  })
   async function submit(entry: (typeof entries)[number]): Promise<void> {
     const { plan, state } = entry
     const pending = state.pending!
@@ -556,10 +616,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       throw error
     }
     if (own) delete state.nextAt
-    if (!pending.retry) {
-      delete state.skipped
-      state.trouble = state.trouble?.filter((item) => item.kind !== 'overrun' && item.kind !== 'missed')
-    }
+    if (!pending.retry) onTime(state)
     if (!pending.retry && pending.missedAt !== undefined) {
       state.trouble = [
         ...(state.trouble ?? []),
@@ -645,13 +702,21 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
           if ('error' in asked) {
             refused(entry, due, asked.error)
             delete state.nextAt
+            delete state.held
             throw asked.error
           }
-          const { refusedFiles, ...next } = asked
+          const { refusedFiles, held, next } = asked
           if (refusedFiles !== undefined) state.refusedFiles = refusedFiles
-          state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(missed(at) ? { missedAt: at } : {}), ...next }
-          save(entry)
-          await submit(entry)
+          if (next) {
+            if (held.length) state.held = heldNow(state, held)
+            else delete state.held
+            state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(missed(at) ? { missedAt: at } : {}), ...next }
+            save(entry)
+            await submit(entry)
+          } else {
+            settleRest(entry, at, due, held)
+            save(entry)
+          }
         } else {
           const { work } = state.last!
           if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work }, io.now())
@@ -742,7 +807,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (!active && unrecorded(state)) throw new Error('its due times have no record or the seal does not fit')
     if (state.recordedSince !== undefined && from <= Date.parse(state.recordedSince))
       throw new Error(`its due times are recorded only since ${state.recordedSince}`)
-    const { cadences = [], gaps = [] } = state
+    const { cadences = [] } = state
+    const gaps = gapsOf(state)
     const settled = Date.parse(state.dueFrom ?? '')
     const open = cadences.at(-1)
     if (open && open.until === undefined) {
@@ -778,6 +844,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   }
   let timer: NodeJS.Timeout | undefined
   let stopped = false
+  /** Ends the reading of what is held, which a stop waits for. */
+  let stopping = new AbortController()
   // Only a time that passed before the Host served can have been missed.
   let servingSince = host.since ?? io.now()
   const service: ScheduleService = {
@@ -786,6 +854,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       servingSince = host.since ??= io.now()
       if (timer || !entries.length) return
       stopped = false
+      stopping = new AbortController()
       timer = setInterval(() => {
         void service.tick()
       }, 1_000)
@@ -794,6 +863,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
     async stop() {
       stopped = true
+      stopping.abort()
       clearInterval(timer)
       timer = undefined
       await Promise.all(entries.map((entry) => entry.turning))
@@ -860,7 +930,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
             })
             try {
               const state = read()
-              gaps = (state.gaps ?? []).filter((gap) => Date.parse(gap.since) < to && Date.parse(gap.until) >= from)
+              gaps = gapsOf(state).filter((gap) => Date.parse(gap.since) < to && Date.parse(gap.until) >= from)
               return { name, ...(await count(name, state, active, from, to)), ...shown() }
             } catch (error) {
               return { name, unknown: message(error), ...shown() }
@@ -879,6 +949,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
           ...(state.last === undefined
             ? {}
             : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry ?? false } }),
+          ...heldOf(state),
           ...(reason === undefined ? {} : { reason }),
           ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
         }))
@@ -907,7 +978,9 @@ const host: Serving = { turns: new Map() }
 
 export function apply(ctx: Context, config: unknown): void {
   const io = { home: hostHome(), work: ctx.work, calendar: machineCalendar(process.platform, Date.now) }
-  const service = createSchedules(config, { ...io, now: Date.now, host })
+  // The row that counts what waits may not be there: then nothing is held.
+  const held: Io['held'] = async (...asked) => ctx.get('researchFlow')?.held(...asked) ?? []
+  const service = createSchedules(config, { ...io, held, now: Date.now, host })
   ctx.provide('schedule', { ...service, operations: createOperations({ ...io, status: service.status, parseQuestion }) })
   ctx.effect(() => () => service.stop(), 'Schedules')
 }

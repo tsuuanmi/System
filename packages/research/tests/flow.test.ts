@@ -611,6 +611,10 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   })
   await sleep(1500)
   assert.equal(asked, 0)
+  // What a Schedule asks: also of a Project that is not given to the Host. Where the files are not read, a Topic without an outline is asked.
+  const held = (signal: AbortSignal) => service!.held('garden', ['held', 'nowhere'], signal)
+  assert.deepEqual(await held(t.signal), [{ topic: 'held', why: "1 result of its direction waits for the operator's answer" }])
+  assert.deepEqual(await held(AbortSignal.abort()), [{ topic: 'held', why: 'the files of research were not read: the Host stops' }])
   put('flow.yml', { by: 'host' })
   const reasons = () => Object.keys(names).map((name) => service!.stands('garden', name)?.replace(/^waiting Question 1 is not sent: its Task would hold /, ''))
   await when(() => reasons()[0]?.startsWith('the name'), 'the first look', 20_000)

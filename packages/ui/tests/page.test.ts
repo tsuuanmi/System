@@ -2734,6 +2734,36 @@ test('the topics of a Project stand by the time in their rows, the newest first 
   assert.deepEqual(topicRows((await page(view))(otherAt('shop'))), ['Newer 14 Jan', 'Answered 14 Jan', 'Middle 14 Jan', 'Older 13 Jan', 'Bare New today'])
 })
 
+test('a topic whose direction holds says that it rests and why, as no fault, and its questions leave their times to the others', async () => {
+  const question = (topic: string, hour?: number) => ({ title: `${topic}?`, topic, ...(hour ? { at: `2026-01-15T${hour}:00:00.000Z` } : {}) })
+  const why = (n: number) => `${n} results of its direction wait for the operator's answer`
+  const held = [
+    { topic: 'tides', why: why(3) },
+    { topic: 'winds', why: 'research/outcomes.yml cannot be used: is no YAML list' },
+  ]
+  const view: any = { ...scheduled(), results: [], learning: { topics: [], refused: [], more: [] } }
+  view.schedules = [{ name: 'beat', nextAt: '2026-01-15T10:00:00.000Z', held, troubles: [] }]
+  view.settings = {
+    entries: [{ name: 'beat', project: 'shop' }],
+    turns: [{ name: 'beat', questions: [question('tides', 10), question('five', 11), question('winds', 12)], refused: [], resting: 0 }],
+  }
+  const at = await page(view)
+  assert.deepEqual(topicRows(at(otherAt('shop'))).sort(), ['Five Answers from 10:00', 'Tides Rests', 'Winds Rests'])
+  const tides = at(topicAt('shop', 'tides'))
+  assert.match(text(tides), /beat: Rests: 3 results wait for your answer/)
+  assert.doesNotMatch(tides, /class="bad"|Next at/)
+  assert.match(text(at(topicAt('shop', 'winds'))), /beat: Rests: research\/outcomes\.yml cannot be used: is no YAML list/)
+  const plan = at('#operations?schedule')
+  assert.match(text(plan), /10:00 five\? A question that fails .* come later\. Tides rests: 3 results wait for your answer\. Winds rests: research/)
+  assert.doesNotMatch(plan, /class="bad"|not known|tides\?|winds\?/)
+  // Of a paused one only the pause is told.
+  view.settings.entries[0].paused = true
+  for (const one of view.settings.turns[0].questions) delete one.at
+  const paused = await page(view)
+  assert.deepEqual(topicRows(paused(otherAt('shop'))).sort(), ['Five Paused', 'Tides Paused', 'Winds Paused'])
+  assert.doesNotMatch(text(paused(topicAt('shop', 'tides')) + paused('#operations?schedule')), /rests:/i)
+})
+
 test('a topic without an outline says that nothing asks it, "Paused" or "No schedule", in its row where nothing else is to say, and else beside its report', async () => {
   const entry = (name: string, more: object = {}) => ({ name, project: 'shop', ...more })
   /** The turn of a Schedule with one Question of each topic. */

@@ -1,6 +1,23 @@
 const trouble = (s) =>
   [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
 
+// Why the Questions of a Topic rest: those of its Schedule `s` were passed over at the last due time. It is no fault.
+const restOf = (s, id) =>
+    s.held
+      ?.find((x) => x.topic === id)
+      ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer'),
+  // The Questions in their turn without those, which leave their times to the others.
+  passing = (s, turn) => {
+    if (!s.held || !turn?.questions) return turn
+    const times = turn.questions.map((q) => q.at)
+    return {
+      ...turn,
+      questions: turn.questions.map((q) =>
+        restOf(s, q.topic ?? s.name) ? { ...q, at: undefined, rests: true } : { ...q, at: times.shift() },
+      ),
+    }
+  }
+
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
 // While the Host does not tell its Schedules no next time is known.
@@ -17,10 +34,10 @@ const plans = () => {
     }),
     ...f.entries.filter((x) => !seen.has(x.name)).map((x) => ({ name: x.name, project: x.project, entry: x, unread: true, troubles: [] })),
   ].map((s) => {
-    const turn = turns.get(s.name),
-      paused = s.entry ? s.entry.paused : s.paused
+    const paused = s.entry ? s.entry.paused : s.paused,
+      turn = passing(paused ? {} : s, turns.get(s.name))
     // What went wrong before a pause is no trouble of one that is paused.
-    const quiet = paused && { reason: undefined, troubles: [], last: s.last === 'failed' ? undefined : s.last }
+    const quiet = paused && { held: undefined, reason: undefined, troubles: [], last: s.last === 'failed' ? undefined : s.last }
     return { ...s, ...quiet, turn, paused, nextAt: paused || D.schedulesUnknown ? undefined : (turn?.nextAt ?? s.nextAt) }
   })
 }
@@ -69,7 +86,7 @@ const unplanned = () =>
         const L = s.turn?.questions,
           say = (x) => `${s.name}: ${x}`,
           stop = L?.findIndex((q) => q.why && !q.file),
-          turns = L && (stop < 0 ? L : L.slice(0, stop)),
+          turns = L && (stop < 0 ? L : L.slice(0, stop)).filter((q) => !q.rests),
           timeless = turns?.filter((q) => !comes(s, q)).length
         return (
           unreadOfTurn(s, say) +
@@ -86,6 +103,13 @@ const unplanned = () =>
 
 // A question with its hour.
 const askLine = (hour, q) => `<p class="hq"><span class="d">${hour}</span><span>${e(bare(q.name))}</span></p>`
+
+// The Topics whose questions rest, each once, with why.
+const resting = (L) =>
+  L.flatMap((t) => {
+    const why = t.schedules.map((s) => restOf(s, t.id)).find(Boolean)
+    return why ? dim(`${t.title} rests: ${why}.`) : []
+  }).join('')
 
 // Every question that is asked now, and those to come under their days, of level `h`, each with its hour under its Topic; then what is not
 // known of them.
@@ -115,7 +139,7 @@ const questions = (L, h) => {
       : next.length
         ? ''
         : none('No question is to come.')
-  }`
+  }${resting(L)}`
 }
 
 // These questions under their Topics `t`, in the order in which the Topics first come: each once, as a heading below one of

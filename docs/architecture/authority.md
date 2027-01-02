@@ -27,7 +27,7 @@ Most of this is [no barrier yet](development-phase.md).
 
 A Coordinator submits Works and merges. Beside it, without being asked each time:
 
-- A [Schedule](../../packages/schedule/README.md) submits its next Question at each due time.
+- A [Schedule](../../packages/schedule/README.md) submits its next Question at each due time, but none whose [direction holds](../../packages/schedule/docs/a-firing.md#when-a-direction-holds).
 - The [rounds of research](../../packages/research/docs/rounds.md) submit the Questions of a Topic, their judgement, the [report](../../packages/research/docs/report.md) of the Topic and the [first outlines](../../packages/research/docs/outlines.md) of an approved direction, for a Project that is given to the Host.
 - The [findings loop](#the-findings-loop) submits `development` Works under its grant, and merges nothing.
 - The [merge program](../../packages/merge/README.md) merges where the gate answers `merge`, and submits no Work.

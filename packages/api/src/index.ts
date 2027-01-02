@@ -326,6 +326,15 @@ const outcomeCost = z.object({ count, ...spent, attempts: count, ...notReported 
 const statusCount = z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict()
 const durations = z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict()
 
+/** The Topics whose Questions a Schedule passed over at its last Firing, each with why its direction holds. `restsSince` is the due time from which it has none other to ask. It is no trouble. */
+const heldTopics = z
+  .object({
+    restsSince: z.iso.datetime().optional(),
+    topics: z.array(z.object({ topic: z.string(), why: z.string() }).strict()),
+    omitted: count.optional(),
+  })
+  .strict()
+
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z
   .object({
@@ -334,6 +343,7 @@ const scheduleView = z
     paused: z.literal(true).optional(),
     nextAt: z.string().optional(),
     last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
+    held: heldTopics.optional(),
     reason: z.string().optional(),
     trouble: z
       .array(
@@ -1084,7 +1094,7 @@ export const operations = {
   }),
   'schedule.list': operation({
     summary:
-      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. held names the Topics whose Questions were passed over at the last due time, because results of their direction wait for the operator; with restsSince it asks nothing since then. That is no fault, and ends as the operator answers. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
       'Whether a Schedule runs without trouble is in host.status.',
     read: true,
     params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),
@@ -1094,6 +1104,7 @@ export const operations = {
           declaredSchedule
             .extend({
               nextAt: z.string().optional(),
+              held: heldTopics.optional(),
               questions: z.array(z.object({ file: z.string(), title: z.string().optional(), refusal: z.string().optional(), resting: z.boolean() }).strict()),
               omitted: count.optional(),
               unknown: z.string().optional(),
@@ -1804,7 +1815,7 @@ export const operations = {
                 gaps: z.array(
                   z
                     .object({
-                      kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
+                      kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped', 'resting']),
                       since: z.iso.datetime(),
                       until: z.iso.datetime(),
                       count: z.number().int().positive().optional(),

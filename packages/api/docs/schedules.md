@@ -3,7 +3,7 @@ summary: List, make, change, pause and delete a Schedule and its Questions by an
 ---
 # Schedules and Questions
 
-`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions. The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
+`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time, its Questions and, as `held`, the Topics whose Questions it [passed over because their direction holds](../../schedule/docs/a-firing.md#when-a-direction-holds). The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
 
 ```sh
 system schedule change --project shop --name weekly --workflow research --at 'Mon *-*-* 08:00:00'

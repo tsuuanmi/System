@@ -107,7 +107,12 @@ export const hostStatus = (): Result<'host.status'> =>
     unconfirmed: [],
     works: { total: 3, running: 1 },
     schedules: [
-      { name: 'shop-formats', nextAt: '2026-01-15T12:00:00.000Z', last: { work: SECOND, status: 'running', retry: false } },
+      {
+        name: 'shop-formats',
+        nextAt: '2026-01-15T12:00:00.000Z',
+        last: { work: SECOND, status: 'running', retry: false },
+        held: { topics: [{ topic: 'tides', why: 'x' }] },
+      },
       {
         name: 'library-search',
         reason: 'calendar',

@@ -2,7 +2,7 @@
  * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
  * in a thread of its own, admits the Works that the step asks for, those of a judgement, a report and the first outlines among them, marks the results that were judged and puts what was approved on the work list. Nothing of it is kept here but why each Topic stood still.
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -16,6 +16,7 @@ import type { ResearchService } from './index.ts'
 import type { Names } from './private.ts'
 import { rowsOf, type Row } from './results.ts'
 import type { Host } from './rounds.ts'
+import { inThread } from './thread.ts'
 import type { Call, Data, Said } from './turn.ts'
 
 export const name = 'research-flow'
@@ -25,7 +26,7 @@ const configSchema = z
   .object({
     /** From the begin of a turn to the next; one that is still going on is not joined by a second. */
     everySeconds: z.number().min(1).max(86_400).default(60),
-    /** So many results of a direction that wait for the operator keep its Topics from opening a round of their own; 0 never does. */
+    /** So many results of a direction that wait for the operator keep its Topics from opening a round of their own, and a Schedule from asking a Question of these; 0 never does. */
     holdAt: z.number().int().min(0).default(3),
     /** Where a round is judged, a report written and a direction outlined: a repository that the row `work` approves, and what these Works take of it. Without it none of these is done. */
     judge: z
@@ -62,6 +63,8 @@ export interface FlowService {
   directions(): Undone
   /** Why nothing was asked under the Topic at the last turn, or nothing while its round runs. */
   stands(project: string, topic: string): string | undefined
+  /** Those of these Topics whose direction holds now, each with why, in any Project. Where that cannot be read, each that has an outline. */
+  held(project: string, topics: string[], signal: AbortSignal): Promise<{ topic: string; why: string }[]>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -88,6 +91,15 @@ function isAsked(home: string): boolean {
   return existsSync(projects) && readdirSync(projects).some((project) => existsSync(join(projects, project, 'research', 'flow.yml')))
 }
 
+/** Whether the Topic has an outline, or may have one. */
+function isOutlined(home: string, project: string, topic: string): boolean {
+  try {
+    return lstatSync(join(home, 'projects', project, 'research/topics', `${topic}.yml`), { throwIfNoEntry: false }) !== undefined
+  } catch {
+    return true
+  }
+}
+
 export function apply(ctx: Context, raw: unknown): void {
   const { everySeconds, holdAt, judge } = configSchema.parse(raw ?? {})
   const { work, artifacts } = ctx
@@ -99,6 +111,7 @@ export function apply(ctx: Context, raw: unknown): void {
   let turning: Promise<void> | undefined
   let stopping = new AbortController()
   let lists: WorkLists | undefined
+  let reading: Promise<unknown> = Promise.resolve()
 
   /** Admits the Work of the key, or finds it: also one whose Task was made anew after a stop came before its receipt. */
   async function admitted(order: Parameters<typeof work.submit>[0] & { key: string }): Promise<{ work: string } | { refused: string }> {
@@ -277,6 +290,15 @@ export function apply(ctx: Context, raw: unknown): void {
       const key = `${project}/${topic}`
       if (stands.has(key)) return stands.get(key)
       return stands.get(project) ?? (turned ? 'the Host has not looked at it yet' : 'the Host has not looked at any Topic yet')
+    },
+    async held(project, topics, signal) {
+      const home = hostHome()
+      const outlined = holdAt ? topics.filter((topic) => isOutlined(home, project, topic)) : []
+      if (!outlined.length) return []
+      // One thread at a time: each may take much memory.
+      const done = reading.then(() => inThread(home, { read: 'held', project, topics: outlined, holdAt }, signal)) as ReturnType<FlowService['held']>
+      reading = done.catch(() => {})
+      return done.catch((error: unknown) => outlined.map((topic) => ({ topic, why: error instanceof Error ? error.message : String(error) })))
     },
   }
   ctx.provide('researchFlow', service)
