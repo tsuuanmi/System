@@ -55,3 +55,7 @@ const dim = (t) => (t ? `<p class="d">${e(t)}</p>` : ''),
 
 const fold = (k, name, h, open) =>
   `<details data-note="${e(k)}"${(S.open[k] ??= open || undefined) ? ' open' : ''}><summary>${name}</summary>${h}</details>`
+
+// A row that leads to a page: the dot of its Project, its short name, that of a Project as it is, and one fact with its kind. One that leads nowhere yet is no link.
+const linkRow = (id, to, project, title, fact, now) =>
+  `<${to ? 'a' : 'div'} class="it${to ? '' : ' still'}" id="${e(id)}"${to && ` href="${e(to)}"`}${tip(title)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span><span data-fit="" class="t">${e(title === project ? title : brief(title))}</span></span>${mark(fact)}</${to ? 'a' : 'div'}>`

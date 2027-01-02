@@ -45,7 +45,6 @@ The base with its history, the texts of the Task, the Memory and the evidence, a
 - **The token** is written to no file and no command line, and is sent only once the machine has answered with its `id`.
 - The result has `[token]` where the CLI printed it. **Not found is** one in pieces or in another encoding, one cut off because the CLI ended, or one in the Worker's change, another file or the CLI's session file, which stays there.
 - `~/.system-workers` there holds the results, the CLI's directory of each Account, and `repositories`, which **grows**: delete that while no Attempt is kept. With `sandbox` off a command can read and write all of it; with it on it can read `repositories`.
-- A provider's block seen there comes back as a plain sign-out, and does not pause the provider.
 - `<directory> is there already` in a reason: no request removes that directory. Take out what you need and remove it there.
 
 ## Take it back

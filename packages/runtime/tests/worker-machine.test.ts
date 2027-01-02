@@ -361,6 +361,14 @@ test(
           },
         }
       }),
+      {
+        ...cli(
+          'blocked',
+          tooLong,
+          `cat > /dev/null; printf '{"type":"system","subtype":"init","model":"'; cat ${huge}; printf '"}\\n{"type":"result","is_error":true,"result":"Your account has been suspended."}\\n'; exit 1`,
+        ),
+        also: ({ result }) => assert.deepEqual([result.unavailable, result.blocked], ['signed-out', true], 'a block in a result that is too long'),
+      },
       // The log ends where the time limit ended the CLI.
       cli('limit', /^attempt timed out after 6 s$/, `cat > /dev/null; printf 'log %.20s' "${T}"; exec sleep 600`, { timeoutMinutes: 0.1 }),
       {

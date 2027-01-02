@@ -104,7 +104,7 @@ test('a number of a reason links to the pull request of its task, else to the op
     )
 })
 
-test('a Project has every item of todo.list with its Works and pull requests; where that fails, what status gives, what it leaves out and why', () => {
+test('a Project has every item of todo.list with its Works, its pull requests and its goal; where that fails, what status gives, what it leaves out and why', () => {
   const run = (id: string, status = 'running') => [{ id, workflow: 'development', status }]
   const items = [
     listItem('runs', {
@@ -117,7 +117,7 @@ test('a Project has every item of todo.list with its Works and pull requests; wh
     }),
     // The Work that its words name is not its own.
     listItem('asks', { state: 'waiting', because: `Which, before ${RUNNING} ends?` }),
-    listItem('done', { doneAt: AT, works: run(FAILED, 'failed') }),
+    listItem('done', { doneAt: AT, works: run(FAILED, 'failed'), goal: 'library/books' }),
   ]
   const status = (answer: any) => {
     const list = {
@@ -140,13 +140,13 @@ test('a Project has every item of todo.list with its Works and pull requests; wh
     status,
   )
   assert.deepEqual(
-    all.tasks.map((task: any) => [task.project, task.id, task.runs, task.doneAt]),
+    all.tasks.map((task: any) => [task.project, task.id, task.runs, task.doneAt, task.goal]),
     [
-      ['shop', 'runs', [RUNNING], undefined],
-      ['shop', 'asks', [], undefined],
-      ['shop', 'done', [], AT],
-      ['library', 'given', [], undefined],
-      ['garden', 'given', [], undefined],
+      ['shop', 'runs', [RUNNING], undefined, undefined],
+      ['shop', 'asks', [], undefined, undefined],
+      ['shop', 'done', [], AT, 'library/books'],
+      ['library', 'given', [], undefined, undefined],
+      ['garden', 'given', [], undefined, undefined],
     ],
   )
   assert.deepEqual(all.tasks[0].prs, [

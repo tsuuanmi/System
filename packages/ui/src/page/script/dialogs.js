@@ -1,8 +1,7 @@
 const CLOSE = '<p class="end2"><button class="round" data-close="1" aria-label="Close">' + svg('close') + '</button></p>'
 const show = (h) => {
-  const from = key(pressed) || followed || key(document.activeElement) || 'h1'
+  const from = key(pressed) || key(document.activeElement) || 'h1'
   if (!$('dlg').open) opener = from
-  followed = undefined
   shownAcc = shownAsk = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
@@ -25,11 +24,6 @@ const act = {
   begin,
   project: (p) => {
     S.project = S.project === p ? '' : p
-    // A task of another Project does not stay beside the list of this one.
-    if (S.project && beside() && named0() && named0()[0] !== p) {
-      history.replaceState(null, '', '#tasks')
-      last = location.hash
-    }
     draw()
   },
   more: (k) => {
@@ -41,20 +35,21 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
-  // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads what
-  // is shown once more, and so does a press after that read failed.
+  // "again" reads what is shown once more, and so does a press after that read failed.
   older: (v) => {
-    const X = $('dlg').open ? T : P
-    if (X.busy) return
-    if (v !== 'again' && !X.failed) X.want += 10
-    readWorks(X, v === 'again' || (X.failed && X.again))
+    if (P.busy) return
+    if (v !== 'again' && !P.failed) P.want += 10
+    readWorks(P, v === 'again' || (P.failed && P.again))
   },
   close: () => $('dlg').close(),
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
     if (!a) return
-    pick({ kind: 'wait', key: k })
-    if (wide()) return
+    // On Home it stands beside the list.
+    if (view0() !== 'goals') {
+      pick({ kind: 'wait', key: k })
+      if (wide()) return
+    }
     show(askPane(a))
     shownAsk = true
   },
@@ -78,6 +73,10 @@ const act = {
       bring()
       spot()
     } else location.hash = paper.to
+  },
+  seek: (id) => {
+    want = id
+    bring()
   },
   foot: (k) => {
     want = 'source-' + k

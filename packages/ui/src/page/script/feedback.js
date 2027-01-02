@@ -1,4 +1,4 @@
-// What the operator answers on Research: the buttons and fields, each only where the view has `feedback`, and the press that sends one.
+// What the operator answers on research: the buttons and fields, each only where the view has `feedback`, and the press that sends one.
 // A press is named by what it does and to what: `approve`, `pause` or `direction` (feedback) with the key of a direction, `topic`
 // (feedback) with that of a Topic, an answer with the Topic and the ID of a result, or `start`.
 const takes = (project) => !!D.feedback?.projects.includes(project),
@@ -52,21 +52,28 @@ const REFUSED = 'or ask the Coordinator in your chat.',
       .map((x) => bad(`${wordsOf(x)} was not carried out. Press it again, ${REFUSED}`) + textOf(x))
       .join('')
 
-// Those of a Project whose thing is not on the page, so that nothing else tells them.
-const lostRefusals = (project) => {
+// A press that was refused and has no other place, under its Project with what was written.
+const keptOf = (x, says, text) => `<div class="kept"><p class="d">${whose(x.project)}</p>${bad(says)}${text}</div>`
+
+// Those whose thing is not on the page, so that nothing else tells them.
+const lostRefusals = () => {
   const { directions, results } = studied(),
     there = (x) =>
       x.direction
-        ? directions.some((d) => d.project === project && d.direction === x.direction)
+        ? directions.some((d) => d.project === x.project && d.direction === x.direction)
         : x.outcome
-          ? results.some((r) => r.project === project && r.topic === x.topic && r.id === x.outcome)
-          : forest().some(([p, L]) => p === project && L.some((t) => t.id === x.topic)),
-    name = (x) => `${x.direction ? 'the direction' : x.outcome ? 'a result of' : 'the topic'} “${titleOf(project, x.direction ?? x.topic)}”`
+          ? results.some((r) => r.project === x.project && r.topic === x.topic && r.id === x.outcome)
+          : forest().some(([p, L]) => p === x.project && L.some((t) => t.id === x.topic)),
+    name = (x) =>
+      `${x.direction ? 'the direction' : x.outcome ? 'a result of' : 'the topic'} “${titleOf(x.project, x.direction ?? x.topic)}”`
   return refusals()
-    .filter((x) => x.project === project && x.kind !== 'direction' && !there(x))
-    .map(
-      (x) =>
-        `<div class="kept">${bad(`${wordsOf(x)} for ${name(x)} was not carried out, and it is not on the page now. Ask the Coordinator in your chat.`)}${textOf(x)}</div>`,
+    .filter((x) => mine(x) && x.kind !== 'direction' && !there(x))
+    .map((x) =>
+      keptOf(
+        x,
+        `${wordsOf(x)} for ${name(x)} was not carried out, and it is not on the page now. Ask the Coordinator in your chat.`,
+        textOf(x),
+      ),
     )
     .join('')
 }
@@ -125,27 +132,21 @@ const resultButtons = (r) => {
   )}${no}${isSent(k) ? '' : toldAt(k)}`
 }
 
-// A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
-// one that was refused.
+// A new direction: its button at the top of the list, and below that the row until the program made it, or the text of one that was refused.
 const newButton = () =>
   D.feedback?.projects.length ? `<p class="new"><button id="begin" data-begin="1">New direction</button></p>${toldAt('start')}` : ''
-const refusedGoals = () => refusals().filter((x) => x.kind === 'direction')
-const startingRows = (project) =>
+const startingRows = () =>
   (D.feedback?.starting || [])
-    .filter((x) => x.project === project)
-    .map(
-      (x) =>
-        `<div class="it an one still" id="starting-${e(x.id)}"${tip(x.goal)}><span><span data-fit="" class="t">${e(brief(x.goal))}</span><span class="d"></span><span class="d">Starting</span></span></div>`,
+    .filter(mine)
+    .map((x) => linkRow('starting-' + x.id, '', x.project, x.goal, ['', 'Starting']))
+    .join('') +
+  refusals()
+    .filter((x) => x.kind === 'direction' && mine(x))
+    .map((x) =>
+      keptOf(x, `This direction was not started. Copy your text to start it again, ${REFUSED}`, `<p class="note">${e(x.goal)}</p>`),
     )
     .join('') +
-  refusedGoals()
-    .filter((x) => x.project === project)
-    .map(
-      (x) =>
-        `<div class="kept">${bad(`This direction was not started. Copy your text to start it again, ${REFUSED}`)}<p class="note">${e(x.goal)}</p></div>`,
-    )
-    .join('') +
-  lostRefusals(project)
+  lostRefusals()
 
 const intoNow = () => [S.into, D.feedback.projects.length === 1 && D.feedback.projects[0]].find((p) => p && takes(p))
 const beginHtml = () =>

@@ -1,5 +1,5 @@
 /**
- * What the operator presses on Research, as the page gives and is told it. The reader and the writer of the files are those of
+ * What the operator presses on research, as the page gives and is told it. The reader and the writer of the files are those of
  * `@system/research/inbox`; here is only what stood on the page, and the words and the status of each refusal.
  */
 import { isMap } from '@system/research/files'

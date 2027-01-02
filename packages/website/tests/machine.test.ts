@@ -179,8 +179,10 @@ describe('each row', { concurrency: 4 }, () => {
     it(`${row}: a turn that fails on another machine fails as it does in the Host`, BOUND, async (t) => {
       const { hangs } = websites[row]!
       const status = (code: number) => (res: ServerResponse) => res.writeHead(code).end()
+      const blocks = 'a blocked account'
       const ends: [string, WorkerResult['unavailable'], (res: ServerResponse) => unknown][] = [
         ['signed out', 'signed-out', status(401)],
+        [blocks, 'signed-out', (res) => res.writeHead(401).end('{"detail":{"code":"account_deactivated"}}')],
         ['a usage limit', 'quota', status(429)],
         ['a server fault', 'overloaded', status(500)],
         ['a text too long', 'too-long', status(413)],
@@ -201,7 +203,10 @@ describe('each row', { concurrency: 4 }, () => {
         end = how
         const here = await site.here().run(request())
         assert.deepEqual([here.status, here.unavailable], ['failed', unavailable], `${what}: ${here.reason}`)
-        assert.deepEqual(same(await site.there().run(request())), same(here), what)
+        const there = await site.there().run(request())
+        // Of the two websites only ChatGPT has words for a block.
+        assert.equal(there.blocked, what === blocks && row === 'chatgpt-website' ? true : undefined, what)
+        assert.deepEqual(same(there), same(here), what)
       }
     })
   }
@@ -235,7 +240,7 @@ test('a machine that is away, or speaks another protocol, fails the Attempt as o
   const site = await visit(t, 'chatgpt-website')
   for (const [fault, reason] of [
     ['down', 'the machine studio: it did not answer hello; the turn was not sent'],
-    [{ patch: { protocol: 99 } }, 'the machine studio: it speaks protocol 99, and this Host 1; the turn was not sent'],
+    [{ patch: { protocol: 1 } }, 'the machine studio: it speaks protocol 1, and this Host 2; the turn was not sent'],
   ] as const) {
     site.plan({ hello: fault })
     const result = await site.there().run(request())

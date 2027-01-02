@@ -8,9 +8,6 @@
   :is(#view, #dlg) summary {
     min-height: 44px;
   }
-  .g > summary + .d {
-    margin: 0 0 var(--s3);
-  }
 
   :is(#view, #dlg) a[href] {
     display: inline-flex;

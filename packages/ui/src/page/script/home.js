@@ -1,10 +1,10 @@
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
 const hidden = () => D.askedLeft || D.signedOutLeft || answersUnread() || D.error || late()
 
-// What waits on Research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none of a
+// What waits on research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none of a
 // Project with the number of their results that wait.
 const answersNow = () => {
-    const L = places().flatMap(([, L]) => L),
+    const L = places(),
       proposed = (x) => x.state === 'proposed'
     return [
       ...L.filter(proposed).map((x) => ({ ...x, fact: 'Direction' })),
@@ -23,8 +23,7 @@ const answersNow = () => {
   },
   // Whether `inbox/` or a press that waits there was not read: that hides nothing, but what was answered may stand here again.
   pressUnread = () => studied().refused.some((x) => mine(x) && /^research\/inbox(\/[^/]*\.json)?$/.test(x.file)),
-  answerNowRow = (x) =>
-    `<a class="it" id="wait-${e(x.row)}" href="${e(x.to)}"${tip(x.title)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.title))}</span></span><span class="st">${x.fact}</span></a>`
+  answerNowRow = (x) => linkRow('wait-' + x.row, x.to, x.project, x.title, ['', x.fact])
 
 const waits = () => {
   const c = questionsNow().length + out().length + answersNow().length
@@ -47,7 +46,7 @@ const wrong = () => {
   return (
     (D.host.ready ? '' : bad('The Host is not ready.')) +
     D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
-    (pressUnread() ? bad('Some of your answers on Research were not read, and stand here as not given.') : '') +
+    (pressUnread() ? bad('Some of your answers on research were not read, and stand here as not given.') : '') +
     (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
   )
 }
@@ -99,7 +98,7 @@ const atNow = () => {
   return now
 }
 
-// Whether only what waits on Research is in the list. That leads away and has nothing to show beside it, so the Accounts stand there.
+// Whether only what waits on research is in the list. That leads away and has nothing to show beside it, so the Accounts stand there.
 const only = () => !atNow() && answersNow().length > 0
 
 const pick = (at) => {
@@ -113,7 +112,7 @@ const paneHead = (who, name, when) =>
 
 const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, at.kind))
 
-// The list: what is wrong, the questions, the sign-ins and what waits on Research, with `at` marked.
+// The list: what is wrong, the questions, the sign-ins and what waits on research, with `at` marked.
 const homeList = (at) =>
   wrong() +
   questionsNow()

@@ -10,7 +10,7 @@
  * `--schedules` shows the Schedules and Questions of the Host home, and needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. On a port it is taken only with a channel.
  * `--logins` lets the page store the login of a website Account, and needs what `--schedules` needs. `--feedback` lets it keep
- * what the operator answers on Research, and needs that and `--schedules`.
+ * what the operator answers on research, and needs that and `--schedules`.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'

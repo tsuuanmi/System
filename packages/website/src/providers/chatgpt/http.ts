@@ -40,10 +40,46 @@ const loginHeaders = (o: Login, extra: Record<string, string>) => ({ Cookie: o.c
 async function guardChallenge(response: Response): Promise<void> {
   if ((response.status >= 300 && response.status < 400) || response.headers.get('cf-mitigated')) await refuse(response, signedOut())
 }
-/** Throws for an answer other than 200 to a call before the turn. */
+/** What is read of a refusal before the turn, and for how long. */
+const REFUSAL_BYTES = 64 * 1024
+const REFUSAL_MS = 5_000
+/** The body of a refusal, or nothing when it is longer, late or broken off: a part can read as a block that the whole does not say. */
+async function refusalOf(response: Response): Promise<string> {
+  const reader = response.body?.getReader()
+  if (!reader) return ''
+  let whole = true
+  const stop = () => {
+    whole = false
+    return reader.cancel().catch(() => {})
+  }
+  const timer = setTimeout(stop, REFUSAL_MS)
+  const chunks: Uint8Array[] = []
+  let left = REFUSAL_BYTES
+  try {
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      left -= read.value.length
+      if (left < 0) await stop()
+      else chunks.push(read.value)
+    }
+    return whole ? Buffer.concat(chunks).toString('utf8') : ''
+  } catch {
+    return ''
+  } finally {
+    clearTimeout(timer)
+  }
+}
+/** `fault`, which the status gives, or the block that the body says where the status says that the Account is signed out. */
+function orBlocked(fault: WebsiteError, body: string): WebsiteError {
+  const refused = fault.unavailable === 'signed-out' ? accountError(body) : undefined
+  return refused?.blocked ? refused : fault
+}
+/** Throws for an answer other than 200 to a call before the turn. Its body can hold values of the session, so it is kept nowhere. */
 async function guardCall(response: Response): Promise<void> {
   await guardChallenge(response)
-  if (response.status !== 200) await refuse(response, statusFault(response.status))
+  if (response.status === 200) return
+  const fault = statusFault(response.status)
+  if (fault.unavailable !== 'signed-out') await refuse(response, fault)
+  throw orBlocked(fault, await refusalOf(response))
 }
 
 /** Whether the token is a JWT past its `exp`: the session call can still give one, which the website refuses. */
@@ -156,9 +192,9 @@ export async function chatgptTurn(o: Login & { text: string; model: string; effo
     kept.raw += body
     // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
     const fault = statusFault(turnRes.status)
-    const refused = accountError(body)
-    if (fault.unavailable) throw refused?.blocked && fault.unavailable === 'signed-out' ? refused : fault
+    if (fault.unavailable) throw orBlocked(fault, body)
     if (turnRes.status === 413 || saysTooLong(body)) throw tooLong()
+    const refused = accountError(body)
     if (refused) throw refused
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw signedOut()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)

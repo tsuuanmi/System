@@ -310,7 +310,7 @@ describe('an Account that names a machine', LINUX, () => {
     assert.match(signedOut.reason!, /NONE/)
     const faults: [string, object, string][] = [
       ['off', { hello: 'down' }, 'it could not be reached'],
-      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 5'],
+      ['another protocol', { hello: { patch: { protocol: 5 } } }, 'it speaks protocol 5, and this Host 6'],
       ['unable', { hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
       ['a start refused', { start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
     ]
@@ -429,7 +429,7 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual(s.left(), [])
   })
 
-  test('fails, for another Worker to go on, with what was written when the runner there was killed, and never runs again what a refused start began', async (t) => {
+  test('fails, for another Worker to go on, with what was written when the runner there was killed, says a block that was seen there, and never runs again what a refused start began', async (t) => {
     const s = await site(t)
     const pids = join(s.out, 'pids-killed')
     const killed = await s.request({ mode: 'hang', pids })
@@ -441,8 +441,13 @@ describe('an Account that names a machine', LINUX, () => {
     assert.match(ended.reason!, /^its runner on the machine other ended: /)
     assert.equal(show(s.repo, ended, 'half.txt'), 'interrupted edit\n')
     assert.deepEqual([marked(killed.attempt), s.left(), s.leaks()], [[], [], ''])
-    const blocked = await s.worker.run(await s.request({ mode: 'apierror', message: 'Your account has been suspended.', apiStatus: 403 }))
-    assert.deepEqual([blocked.unavailable, blocked.blocked], ['signed-out', undefined], 'a block that is said there is a sign-out here')
+    for (const [message, blocked] of [
+      ['Your account has been suspended.', true],
+      ['Unauthorized', undefined],
+    ] as const) {
+      const refused = await s.worker.run(await s.request({ mode: 'apierror', message, apiStatus: 401 }))
+      assert.deepEqual([refused.unavailable, refused.blocked, s.ran().at(-1)], ['signed-out', blocked, 'there'], message)
+    }
     s.faults({ start: { patch: { refused: 'no runner began' } } })
     const result = await s.worker.run(await s.request({ mode: 'hang', pids: join(s.out, 'pids') }))
     assert.deepEqual([result.status, result.unavailable, s.ran().includes('here')], ['failed', 'overloaded', false])

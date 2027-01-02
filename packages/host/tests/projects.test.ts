@@ -1,6 +1,7 @@
 /** What `project.list` says of a home and its Works, and what `project.add` and `topic.add` leave there, also when a write fails. */
 import assert from 'node:assert/strict'
-import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import fs, { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -122,6 +123,33 @@ test('what project.list cannot read or parse is said to be not known, beside all
   const topics = Object.fromEntries(garden!.topics.items.map(({ topic, title, unknown }) => [topic, title ?? unknown]))
   for (const [name, why] of Object.entries({ good: /^Good$/, broken: /not YAML/, link: /is a link/ })) assert.match(topics[name]!, why)
   assert.doesNotMatch(JSON.stringify(answer), new RegExp(`${secret}|system-projects-`))
+})
+
+test('a file of a topic that is a pipe, a directory, over 32 KiB, not UTF-8 or closed to the Host is said to be not known, and one that is not there has no report', {
+  timeout: 30_000,
+}, async (t) => {
+  const most = (topic: string, bytes: number) => `topic: ${topic}\ntitle: T\n#`.padEnd(bytes, 'x')
+  const home = homeOf(t, {
+    'projects/garden/schedules/weekly/gone--how.yml': 'title: How?\n',
+    'projects/garden/learning/full.yml': most('full', 32 * 1024),
+    'projects/garden/learning/over.yml': most('over', 32 * 1024 + 1),
+    'projects/garden/learning/closed.yml': 'topic: closed\n',
+  })
+  const learning = join(home, 'projects', 'garden', 'learning')
+  assert.equal(spawnSync('mkfifo', [join(learning, 'pipe.yml')]).status, 0)
+  mkdirSync(join(learning, 'directory.yml'))
+  writeFileSync(join(learning, 'bytes.yml'), Buffer.from([0x23, 0xff]))
+  chmodSync(join(learning, 'closed.yml'), 0)
+  const [garden] = (await list(home)).projects
+  assert.deepEqual(Object.fromEntries(garden!.topics.items.map(({ topic, report, unknown }) => [topic, unknown ?? report])), {
+    bytes: 'its file is not UTF-8',
+    closed: 'its file could not be read (EACCES)',
+    directory: 'its file is not a file',
+    full: 'no',
+    gone: 'no',
+    over: 'its file is over 32 KiB',
+    pipe: 'its file is not a file',
+  })
 })
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {

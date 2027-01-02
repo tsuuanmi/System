@@ -1,16 +1,16 @@
 ---
-summary: What waits on Home, what Tasks counts, and what Operations and Research show from which files
-covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
+summary: What waits on Home, how Goals orders research and tasks, and what Operations shows from which files
+covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/goals.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
 
 ## Home
 
-What runs is on [Tasks](#tasks). The list of what waits for you shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
+What runs is on [Goals](#goals). The list of what waits for you shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project. A press on one of these leads to its page there, where you [answer](answer-research.md).
 
 - A question stands with its Project, its age and a line of its recommendation. A press opens all of it, with its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
 - "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
-- **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on Research were not read stands by itself above the list ([what that means](answer-research.md)).
+- **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on research were not read stands by itself above the list ([what that means](answer-research.md)).
 - An address that begins with `https://` is a link, but not one that was cut.
 
 ### Accounts
@@ -18,13 +18,33 @@ What runs is on [Tasks](#tasks). The list of what waits for you shows the Accoun
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
 
-## Tasks
+## Goals
 
-- **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. Of these the questions that Research shows as asked now are one line that leads there, and the number of the group counts them. A task stays in **Waits for you** while a question is asked on it, or for the merge of an open pull request of it.
-- **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
+A goal is a [direction of research](../../research/docs/directions.md). The list has them by their state, **Open** for the approved ones, and a goal shows its Topics under **Research** beside its items under **Tasks**. A Topic opens as its report and an item as its task, each with a way back to the goal. A task that is opened again from its goal is read again.
+
+- **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one.
+- **Where a task stands:** at the goal that its item names, also one of another Project. `todo.list` gives that name, `status` does not.
+- **Without a goal** has one row for each Project, and one for what has none, with the tasks and Topics that name no goal, or one that is not there. With a Project chosen, what is for a goal of a Project that is not shown stands there too, under its own Project. So does a running Work that no item holds.
+- **Goal not known** has those of which that was not read: the items that only `status` gave, and what names a goal or has an outline in a file that was not read.
+- Without `schedules` the page does not read the goals. It says so, and the tasks stand under **Projects**.
+- **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", else when its first answers come or that they are asked now, else "Questions not read", else how many parts of its outline are missing or "Complete". Without an outline it has the day of its report or of its newest answer, else "Paused" or "No schedule".
+- Of the tasks those that run stand first, then those that wait, those for you before the others, then those that are done. A task waits for you while a question is asked on it, or for the merge of an open pull request of it. A question that is asked now stands at its Topic, not among the tasks.
+
+### A report
+
+Beside the text, or below it in one column, stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. In one column a row above the text, such as "2 asked now, 3 missing", leads there.
+
+Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one. Neither is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
+
+### A task
+
 - **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
 - **A tick in Evidence** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)). It is no Verdict of a Check. The newest `met` or `not-met` counts, also against the writer, and a later `unknown` does not replace it. Opened, the criterion names the commit that was read, which can be older than the change.
 - **Writer:** stands before what only the writer's report says, such as "Writer: met". Where no reader said `met` or `not-met` of any criterion, the heading says "the writer's word" and counts none as met. A line of How it went that counts criteria begins with "says": that is the word of the step's own Worker.
+
+### Files that are read
+
+What Goals shows of research comes from files in `projects/<project>/research/` of the Host home. A program outside the Host writes them, and the Host in [the Projects given to it](../../research/README.md#contract); the page changes none of them: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list and at the goal or the Project: "2+ topics" where a Project may have more without a goal, **Not known** in place of a part, and why. Where the list of a Project was not read whole, each goal says that a task may be missing. Fields that are not shown, such as `private` of a direction, are not given to the page.
 
 ## Operations
 
@@ -32,18 +52,6 @@ A product has its limits, those that are missed first, and beside them, or below
 
 A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and the page says why.
 
-## Research
+### Schedule
 
-The number in the row of **Schedule** is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
-
-Below **What is new** and **Schedule** each Project has its directions, and a direction leads to its Topics:
-
-- The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. At its right stands how many results of its Topics wait, such as "2 for you", without the insights. The row of a Topic says it too, in place of its time. **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
-- A Topic is of the direction that its outline names, else of one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. With a Project chosen, it stands among the other topics of its own Project while that direction is not shown.
-
-What Research shows comes from files in `projects/<project>/research/` of the Host home. A program outside the Host writes them, and the Host in [the Projects given to it](../../research/README.md#contract); the page changes none of them: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
-
-The small line below the name of a Topic says how far its outline is, such as "1 answered, 7 partly". Without an outline it says only that nothing asks the Topic:
-
-- **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one.
-- There is no line where a Schedule that is not paused asks the Topic, or where this is not known, such as where a Schedule could not be read. Nor is there one for "Other answers", or for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
+A row below the products leads to the questions of research: those asked now and those to come, by day. Its number is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.

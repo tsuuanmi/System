@@ -10,7 +10,7 @@ import type { WorkerRequest, WorkerResult } from '@system/work'
 import { plain, sha } from '@system/work/elsewhere'
 import { z } from 'zod'
 
-export const PROTOCOL = 5
+export const PROTOCOL = 6
 /** The most of a log, and of a prompt, that an answer has, in bytes. What else a result says has to fit in as much. */
 export const TEXT_BYTES = 8 * 1024 * 1024
 /** The largest bundle of a change that an answer has, in bytes. */
@@ -109,6 +109,7 @@ export const answers = {
           text: z.string().optional(),
           reason: z.string().optional(),
           unavailable: unavailable.optional(),
+          blocked: z.boolean().optional(),
           timedOut: z.boolean().optional(),
           summary: z.string().optional(),
           log: z.string().optional(),
@@ -116,7 +117,7 @@ export const answers = {
           quota: quota.optional(),
           usage: usage.optional(),
           model: z.string().optional(),
-        } satisfies Record<Exclude<keyof WorkerResult, 'blocked' | 'cliVersion'>, z.ZodType>)
+        } satisfies Record<Exclude<keyof WorkerResult, 'cliVersion'>, z.ZodType>)
         .strict(),
       /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
       bundle: z.string().optional(),

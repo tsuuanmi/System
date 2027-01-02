@@ -4,7 +4,7 @@ covers: [packages/research/src/words.ts, packages/research/src/directions.ts, pa
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, the [reports and what came of them](report.md#where-it-goes), and [what the operator said](#when-the-host-carries-a-word-out). It also writes the [first outlines](outlines.md) of a direction. Every file of another Project a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, the [reports and what came of them](report.md#where-it-goes), and [what the operator said](#when-the-host-carries-a-word-out). It also writes the [first outlines](outlines.md) of a direction. Every file of another Project a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#goals) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |
@@ -14,7 +14,7 @@ The files are `projects/<project>/research/` and `projects/<project>/learning/` 
 
 **Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md). The ID of a direction alone can reach one, as the [`goal` of an item](../../../docs/operations/coordinator-notes.md#from-another-device).
 
-`topics` of a direction has the Topics that stand under it [on the page](../../ui/docs/what-it-shows.md#research): a direction that its outline names comes before those that list it, and of these one has it, by their states. With `project` the files of other Projects are not read, so what they say of its place is not known.
+`topics` of a direction has the Topics that stand under it [on the page](../../ui/docs/what-it-shows.md#goals): a direction that its outline names comes before those that list it, and of these one has it, by their states. With `project` the files of other Projects are not read, so what they say of its place is not known.
 
 ## What an answer leaves out
 

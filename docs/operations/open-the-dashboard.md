@@ -37,7 +37,7 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 | --- | --- | --- |
 | `schedules: true` | Shows Schedules, Questions, reports and what was learned | `serve` |
 | `logins: true` | [Stores the login](../../packages/ui/docs/store-a-login.md) that you paste for a website Account, once the website took it | `serve` |
-| `feedback: true` | [Takes your answers on Research](../../packages/ui/docs/answer-research.md), each as a file that [the Host or a program outside it](../../packages/ui/docs/answer-research.md#the-file-of-a-press) takes | `serve` and `schedules` |
+| `feedback: true` | [Takes your answers on research](../../packages/ui/docs/answer-research.md), each as a file that [the Host or a program outside it](../../packages/ui/docs/answer-research.md#the-file-of-a-press) takes | `serve` and `schedules` |
 
 **Before `schedules`, `logins` or `feedback`**, read [who else can then read and press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
 

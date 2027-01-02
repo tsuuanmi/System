@@ -7,7 +7,6 @@
 import { isUtf8 } from 'node:buffer'
 import {
   closeSync,
-  constants,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -20,7 +19,7 @@ import {
   writeFileSync,
   type Dirent,
 } from 'node:fs'
-import { lstat, open, readdir } from 'node:fs/promises'
+import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ApiError, projectName, type Params, type Result } from '@system/api'
 import { topicIn } from '@system/api/questions'
@@ -28,6 +27,7 @@ import type { TopicResults } from '@system/research'
 import type { Facts } from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import { parse, stringify } from 'yaml'
+import { readSmall } from './home.ts'
 import { line } from './status.ts'
 
 type Projects = Facts['projects']
@@ -86,32 +86,18 @@ export function requireNamed(home: string, projects: Projects, project: string):
 
 /** The map a small file holds, `undefined` without the file, or why it is not known, in no word of the file. */
 async function mapIn(path: string): Promise<{ value: Record<string, unknown> } | { why: string } | undefined> {
+  const found = readSmall(path, MOST_FILE, 'is a link')
+  if (!found || 'why' in found) return found
+  if (!isUtf8(found.bytes)) return { why: 'is not UTF-8' }
+  let value: unknown
   try {
-    // Not blocking: opening a named pipe would wait for a writer.
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    let bytes: Buffer
-    try {
-      const stat = await file.stat()
-      if (!stat.isFile()) return { why: 'is not a file' }
-      if (stat.size > MOST_FILE) return { why: `is over ${MOST_FILE / 1024} KiB` }
-      bytes = await file.readFile()
-    } finally {
-      await file.close()
-    }
-    if (!isUtf8(bytes)) return { why: 'is not UTF-8' }
-    let value: unknown
-    try {
-      // The parser's own check of keys takes time with the square of their number.
-      value = parse(bytes.toString(), { uniqueKeys: false, logLevel: 'error' })
-    } catch {
-      // Its message quotes the broken line.
-      return { why: 'is not YAML' }
-    }
-    return isMap(value) ? { value } : { why: 'is not a YAML map' }
-  } catch (error) {
-    if (codeOf(error) === 'ENOENT') return undefined
-    return { why: codeOf(error) === 'ELOOP' ? 'is a link' : `could not be read (${codeOf(error)})` }
+    // The parser's own check of keys takes time with the square of their number.
+    value = parse(found.bytes.toString(), { uniqueKeys: false, logLevel: 'error' })
+  } catch {
+    // Its message quotes the broken line.
+    return { why: 'is not YAML' }
   }
+  return isMap(value) ? { value } : { why: 'is not a YAML map' }
 }
 
 /** What the file of a topic says of it. The fields of a report are those of `packages/ui/README.md`, "The files of learning". */

@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { NotAsked, WebsiteError, noAnswer } from './errors.ts'
 import type { Kept, Turn } from './row.ts'
 
-const PROTOCOL = 1
+const PROTOCOL = 2
 /** The longest answer taken. The program sends of the stream only what a stored log keeps, so this stops a program that misbehaves, or an older one that sends a whole stream longer than this. */
 export const ANSWER_BYTES = 64 * 1024 * 1024
 /** How long the call before a turn may take. */
@@ -44,7 +44,7 @@ const fault = z
     code: z.string().optional(),
     /** Set for a `WebsiteError` alone. */
     website: z
-      .object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional() })
+      .object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional(), blocked: z.boolean().optional() })
       .strict()
       .optional(),
   })
@@ -65,12 +65,12 @@ export const hello: Answer['hello'] = { protocol: PROTOCOL }
 export function faultOf(error: unknown): z.infer<typeof fault> {
   if (!(error instanceof Error)) return { name: 'Error', message: String(error) }
   const { name, message, cause } = error
-  if (error instanceof WebsiteError) return { name, message, website: { unavailable: error.unavailable } }
+  if (error instanceof WebsiteError) return { name, message, website: { unavailable: error.unavailable, blocked: error.blocked } }
   return { name, message, ...(cause && typeof cause === 'object' && 'code' in cause ? { code: String(cause.code) } : {}) }
 }
 
 function errorOf({ name, message, code, website }: z.infer<typeof fault>): Error {
-  if (website) return new WebsiteError(message, website.unavailable)
+  if (website) return Object.assign(new WebsiteError(message, website.unavailable), { blocked: website.blocked })
   // The limit there can come a moment before the Host's own.
   if (name === 'TimeoutError') return noAnswer('the website request timed out; the request was not repeated')
   const options = code === undefined ? {} : { cause: { code } }

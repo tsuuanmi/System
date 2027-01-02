@@ -110,9 +110,6 @@ summary::after {
 :is(#view, #dlg) [open] > summary {
   margin-bottom: var(--s4);
 }
-#view .g > summary {
-  margin-bottom: 0;
-}
 
 .field {
   margin: var(--s5) 0 0;
@@ -346,10 +343,10 @@ details:not([open]) > summary > .lead > :last-child::after {
 :is(#view, #dlg) .behind > details {
   margin-top: var(--s8);
 }
-.behind > details > summary > h3 {
+.behind > details > summary > :is(h2, h3) {
   display: inline;
 }
-summary > h3 > .d {
+summary > :is(h2, h3) > .d {
   margin-left: var(--s4);
   font-weight: var(--plain);
 }

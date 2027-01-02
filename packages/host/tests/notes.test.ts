@@ -864,6 +864,13 @@ test('a text, a reason and a note over their limits, a secret and an odd file ar
   for (const text of [...said, output.stdout, output.stderr]) assert.doesNotMatch(text, /zebrafish|(?:a1){4}/)
 })
 
+test('a note that the Host may not open is refused with the code of the system, and in no word of the file', { timeout: 300_000 }, async (t) => {
+  const { add, show, home } = await site(t, { [COORDINATOR]: 'zebrafish\n' })
+  chmodSync(join(home, COORDINATOR), 0)
+  for (const asked of [show({ project: 'garden', note: 'coordinator' }), add({ text: 'T' })])
+    assert.equal(await refusal(asked), `refused: ${COORDINATOR} could not be read (EACCES)`)
+})
+
 test('notes.change replaces the one passage that reads so and removes another, over the socket, MCP and the command line: every other byte stays, and each change is a commit of that file alone', {
   timeout: 300_000,
 }, async (t) => {
