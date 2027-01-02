@@ -2,7 +2,7 @@
  * The answer of `status`: how this System is doing, computed when asked from what the rows hold and a few questions to the git host for each repository. It stores nothing and asks no Account.
  * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
@@ -21,6 +21,7 @@ import {
 } from '@system/work'
 import { groupFailures, withoutEmails } from '@system/work/report'
 import { z } from 'zod'
+import { readSmall } from './home.ts'
 import type { Readiness } from './index.ts'
 import { projectNames } from './projects.ts'
 import { inRelease } from './release.ts'
@@ -96,7 +97,6 @@ const MERGE_MS = 3_600_000
 const PULL_REASON = 60
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
 const cut = <T>(list: readonly T[], most: number) => ({ items: list.slice(0, most), omitted: Math.max(0, list.length - most) })
 /** The first characters of a text that take at most `most` bytes: a Vietnamese letter takes up to three. */
 const within = (text: string, most: number) => {
@@ -703,20 +703,8 @@ const healthCheckFile = z.object({ at: z.iso.datetime({ offset: true }) })
 
 /** The text of a file that a program outside the Host leaves in its home, or why it cannot be used; nothing without the file. */
 function leftIn(home: string, name: string, kib: number): { text: string } | { why: string } | undefined {
-  try {
-    // Not blocking: opening a named pipe would wait for a writer. A link is refused: one that leads nowhere would read as no file.
-    const file = openSync(join(home, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      const stat = fstatSync(file)
-      if (!stat.isFile()) return { why: 'is not a file' }
-      if (stat.size > kib * 1024) return { why: `is over ${kib} KiB` }
-      return { text: readFileSync(file, 'utf8') }
-    } finally {
-      closeSync(file)
-    }
-  } catch (error) {
-    return codeOf(error) === 'ENOENT' ? undefined : { why: `could not be read (${codeOf(error)})` }
-  }
+  const found = readSmall(join(home, name), kib * 1024)
+  return found && ('why' in found ? found : { text: found.bytes.toString() })
 }
 
 /** When the health check, a program outside the Host, last ended a run, from the file it leaves; nothing without the file. */
