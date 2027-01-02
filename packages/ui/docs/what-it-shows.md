@@ -1,5 +1,5 @@
 ---
-summary: What waits on Home, how Work groups tasks and research, and what Operations says is off
+summary: What waits on Home, how Work lists tasks and research, and what Operations says is off
 covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/goals.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
@@ -38,28 +38,43 @@ The Accounts stand below what waits, in the same column, each in one line: its n
 
 ## Work
 
-The page begins with the tasks of all Projects that are shown, each once, under what it does now. Below them stands the research: each goal, a [direction of research](../../research/docs/directions.md), is the heading of its Topics, as "Research" and its name, and a press opens it. Every row begins at the same left edge.
+The page has two parts, one below the other: **Tasks**, those of all Projects that are shown, and **Research**. Every row begins at the same left edge.
 
-| Group | What stands there | What its row says |
+### The tasks
+
+A task has a row of its own while it runs, has failed or waits for you, in that order. The others stand behind a row for each list, with their number, and a press opens that list. A task stands in one place alone:
+
+| Where | What stands there | What it says |
 | --- | --- | --- |
-| **Running** | A task of which a Work runs, a running Work that no item holds, and a question that is asked now | The step and for how long it runs: "Writing, 12 min" |
-| **Failed** | A task whose last Work failed, whose CI failed, or that is stalled | That word |
-| **Waiting** | A task on which you are asked, with an open pull request, or that waits for a day or another task | "You, on Home", "PR 41", "Until 8 Jan", "After" and the name of that task |
+| A row that runs | A task of which a Work runs, a running Work that no item holds, and a question that is asked now | The step and for how long it runs: "Writing, 12 min" |
+| A row that failed | A task whose last Work failed, whose CI failed, or that is stalled | That word |
+| A row that waits for you | A task on which you are asked | "You, on Home" |
+| **Waiting** | A task with an open pull request, or that waits for a day or another task | "PR 41", "Until 08/01", "After" and the name of that task |
 | **Next** | What has not begun, and what goes on though nothing of it runs or waits, in the order of the work lists | "Part merged" where a pull request of it is merged, its day, or how its list has it |
-| **State not known** | A task whose state could not be read | |
-| **Done** | One row with their number, which opens to them, the newest first | The day |
+| **State not known** | A task whose state could not be read. Without one the row is not there | |
+| **Done** | What is done, the newest first | The day |
 
 - **Of two that hold** the upper one counts, but a task that is done is under **Done** unless a Work of it runs, and a question to you counts before a failure.
-- A group shows eight rows, and the rest on a press. **Done** opens to all of its rows. What waits for you stands first under **Waiting**. An empty group is not there.
+- **A number** has "+" where a task may be missing, and in place of 0 stands "Not known" then.
 - **The small line below a name** is the goal that the item names, also one of another Project, or for a question its Topic. `todo.list` gives that goal, `status` does not.
 - **For how long** is counted from the first try of the step that runs. Where that is not known, as of a Work that was not read one by one, it is counted from the start of the Work.
-- **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. The paused goals stand last.
-- **The other Topics,** those of no goal or of one that is not shown, are behind one row with their number. Those whose goal may be in a file that was not read have a row of their own, "3 topics, goal not known".
-- **A Topic says** what is wrong with it, else the first of these that holds: "Asking 2", "Questions not read", "2 parts missing" or "Complete", "New today", and when its first answers come. Without any it has the day of its report or of its newest answer, else "Rests", "Paused" or "No schedule".
-- **An opened goal** has its state and its purpose, and then how many points of its outlines are answered, how many results came of it, and its tasks by their group. Below stands under **Feedback** what a session told it, the newest first. The number of results that wait for you leads to the first of them on Home. [Pause and Approve](answer-research.md) are the only buttons there, and a proposed goal leads to Home.
-- **On a computer** what was pressed opens beside the list, and its row is marked. An address of it opens the group or the row that holds it too. When a reading moves the row, such as to those done, it stays marked, and in view if it was. **In one column** it is a page of its own, with a way back.
+
+### The research
+
+Each goal, a [direction of research](../../research/docs/directions.md), has one row, and **Other topics** is the row of the Topics of no goal. A press opens the goal or that list with its Topics.
+
+- **A goal and a Topic say** the first of these that holds: "Asking" while a question of it is asked, "Paused" where the goal is, or each Schedule that asks the Topic, how many points of its outlines are answered, as "8/23", or "Done" when all are. "1+/23" says that more may be answered, and "1/23+" that there may be more points.
+- **Without a point** a goal says "No points yet", or that it is proposed or its state is not known. A Topic says "New today", when its first answers come or the day of its report or newest answer, and "No points yet" where it has an outline alone.
+- **What is wrong with a Topic,** such as "In trouble" or "Questions not read", stands with its name.
+- **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. The paused goals stand last. In **Other topics** those whose goal may be in a file that was not read stand apart, under "Goal not known".
+- **An opened goal** has its state and its purpose, and then how many points of its outlines are answered, how many results came of it, and its tasks by where they stand. Below stand its Topics, and under **Feedback** what a session told it, the newest first. The number of results that wait for you leads to the first of them on Home. [Pause and Approve](answer-research.md) are the only buttons there, and a proposed goal leads to Home.
+
+### What is opened
+
+- **On a computer** it stands beside the list. Its row is marked there, or the row of the goal or the list that holds it, and the way back above it leads to that one. When a reading moves the row, it stays marked, and in view if it was. **In one column** it is a page of its own, with the same way back.
 - A task that is opened again is read again.
 - Without `schedules` the page does not read the goals, and says so.
+- **A date** is in numbers, the day before the month, as 08/01, with the year only when it is another one. A time is 20:37, and both together are 20:37 08/01.
 
 ### A report
 
@@ -69,13 +84,15 @@ Under **Asked now**, **Paused** means that each Schedule with a Question of the 
 
 ### A task
 
-- **An opened task** has its state and its goal, and then **Why**, **What changed**, **How it went** with a line for each step, and **Asked for** with a line for each criterion, those that are not shown first. None of these lines opens. Why a step failed, and why a criterion is not shown, stands below its line. A goal whose file the page does not have reads "Goal not known". Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
-- **Details** is one row below them. It opens to the rest as text: of each step its model, its tokens, its tries and what its Worker said, and of each criterion the evidence. Of a text that begins above it has only what follows, so a criterion whose whole evidence stands above is not there.
-- **Of several changes** one is shown: the one that runs, else that of the newest Work. Each other one is a line below it with its pull request, its state and its day, one with an open pull request first. A press shows that one in its place, with its time and cost.
+- **An opened task** has its state and its goal, and then **Why**, **What changed**, **How it went**, and **Asked for** with a line for each criterion, those that are not shown first. None of these lines opens. Why a criterion is not shown stands below its line. A goal whose file the page does not have reads "Goal not known". Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
+- **How it went** is a timeline of the steps. At the left stands when each began, and the day above the first step and above each that begins on another day. Below the name of a step one line says how it came out, and why it failed; of a review it says how many important findings its last line counts. A step that has not begun has no time.
+- **How long the task took** and what it cost stand once, above. While a Work of it runs, "Running for 2 h" stands there in place of the time.
+- **Details** is one row below them. It opens to the rest as text: of each step its model, its tokens, its time and cost, its tries and what its Worker said, and of each criterion the evidence. Of a text that begins above it has only what follows, so a criterion whose whole evidence stands above is not there.
+- **Of several changes** one is shown: the one that runs, else that of the newest Work. Each other one is a line below it with its pull request, its state and its day. One that failed after the running one began comes first and says why, then those with an open pull request. A press shows that one in its place, and its time and cost stand in Details.
 - **"Shown"** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)), and "Not shown" that it said `not-met`. It is no Verdict of a Check. The newest of the two counts, also against the writer, and a later `unknown` does not replace it. The details name the commit that was read, which can be older than the change.
 - **Writer:** stands before what only the writer's report says, such as "Writer: shown". Where no reader said `met` or `not-met` of any criterion, the heading says "the writer's word" and counts none as shown.
-- **"Not known"** stands at a criterion that is left to the Check, or of which no report and no reader that was read said anything.
-- A line of How it went that counts criteria begins with "says": that is the word of the step's own Worker.
+- **"Not known"** stands at a criterion that is left to the Check, or of which no report and no reader that was read said anything. One that a report of more than 50 had no room for reads so too.
+- A line of How it went that counts criteria begins with "Says": that is the word of the step's own Worker.
 
 ### Files that are read
 

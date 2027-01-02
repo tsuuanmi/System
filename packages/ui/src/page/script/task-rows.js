@@ -1,4 +1,4 @@
-// The tasks: where each stands by what it does now, what its row says, and the groups of the page Work.
+// The tasks: where each stands by what it does now, what its row says, and the part Tasks of the page Work with its lists.
 const order = new Intl.Collator(undefined, { numeric: true }).compare
 
 const taskTo = (t) => `#goals?task=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}`,
@@ -108,60 +108,73 @@ const realTasks = () => {
     return (w?.step ? stepAt(w) : ['Asking', ago(q.at)]).filter(Boolean).join(', ')
   }
 
-// The groups, in the order of the page; those done are behind one row, which has them all. Of each other it shows 8, and the rest on a press.
-const MOST = 8,
-  GROUPS = { run: 'Running', fail: 'Failed', wait: 'Waiting', next: 'Next', unknown: 'State not known', done: 'Done' },
-  COLOURS = { run: 'runs', fail: 'failed' }
-// The row of what is open stands in this part now: where that is behind one row, it opens when the row opens or comes there.
-const opensAt = (part, row) => {
-  if (S.row !== row || S.part !== part) S.open[part] = true
-  S.part = part
-}
-// `goals` are all that were read, and `row` is the ID of the row that is open, which is seen when it opens and when it comes to another group.
-const taskGroups = (goals, row) => {
-  const all = realTasks()
-      .filter(mine)
-      .map((t) => [t, ...standsAt(t)]),
-    titles = new Map(goals.map((d) => [d.key, d.title])),
-    early = shownOf(D.doneEarlier),
-    notes = more(shownOf(D.tasksLeft), 'tasks') + unlisted()
-  const groups = Object.entries(GROUPS).map(([k, name]) => {
-    const L = all.filter(([, group]) => group === k)
-    // What waits for the operator stands first, and of those done the newest.
-    if (k === 'wait') L.sort(([, , a], [, , b]) => !a.startsWith('You') - !b.startsWith('You'))
-    if (k === 'done') L.sort(([a], [b]) => (b.doneAt || '').localeCompare(a.doneAt || ''))
-    const rows = L.map(([t, , says]) => ({
+// Where a task can stand. Of what runs, failed or waits for the operator each has its row on the page Work; the others are behind a row with their
+// number, each of which has an address of its own.
+const GROUPS = { run: 'Running', fail: 'Failed', wait: 'Waiting', next: 'Next', unknown: 'State not known', done: 'Done' },
+  COLOURS = { run: 'runs', fail: 'failed' },
+  LISTS = { wait: 'waiting', next: 'next', unknown: 'unknown', done: 'done' },
+  listTo = (k) => '#goals?tasks=' + LISTS[k],
+  listAt = (hash) => Object.keys(LISTS).find((k) => listTo(k) === hash),
+  isYours = (k, says) => k === 'wait' && says.startsWith('You'),
+  // The list that a task is in, none for one that has its own row on the page.
+  listWith = (t) => {
+    const [k, says] = standsAt(t)
+    return LISTS[k] && !isYours(k, says) ? k : undefined
+  }
+// The rows of the tasks that are shown by where they stand, those that wait for the operator as `you`. `goals` are all that were read.
+const taskRows = (goals) => {
+  const titles = new Map(goals.map((d) => [d.key, d.title])),
+    of = { run: [], fail: [], you: [], wait: [], next: [], unknown: [], done: [] }
+  for (const t of realTasks().filter(mine)) {
+    const [k, says] = standsAt(t)
+    of[isYours(k, says) ? 'you' : k].push({
       id: taskId(t),
       to: taskTo(t),
       project: t.project,
       title: t.title,
       below: titles.get(t.goal),
       fact: [COLOURS[k] ?? '', says],
-    }))
-    if (k === 'run')
-      for (const q of asksAlone())
-        rows.push({
-          id: askRowId(q),
-          to: topicTo(q.t),
-          project: q.t.project,
-          title: q.name,
-          below: q.t.id && q.t.title,
-          fact: [COLOURS.run, askSays(q)],
-        })
-    const done = k === 'done',
-      count = rows.length + (done ? early : 0),
-      at = rows.findIndex((x) => x.id === row)
-    if (!count) return ''
-    if (at >= MOST) S.more[k] = true
-    const most = done || S.more[k] ? rows.length : MOST
-    if (at >= 0) opensAt(k, row)
-    const html = `<section id="col-${k}">${done ? '' : `<h2>${name}<span class="on">${count}</span></h2>`}${rows
-      .slice(0, most)
-      .map((x) => card(x, x.id === row))
-      .join('')}${moreOf(k, rows.length - most)}${
-      done && early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''
-    }</section>`
-    return done ? fold(k, `${count} done`, html) : html
-  })
-  return (groups.join('') || none(notes ? 'Not known.' : 'No task yet.')) + notes
+      at: t.doneAt || '',
+    })
+  }
+  for (const q of asksAlone())
+    of.run.push({
+      id: askRowId(q),
+      to: topicTo(q.t),
+      project: q.t.project,
+      title: q.name,
+      below: q.t.id && q.t.title,
+      fact: [COLOURS.run, askSays(q)],
+    })
+  of.done.sort((a, b) => b.at.localeCompare(a.at))
+  return of
+}
+// What may be missing of the tasks, each in a line. With any of it no number of them is sure.
+const untoldTasks = () => more(shownOf(D.tasksLeft), 'tasks') + unlisted()
+// The part Tasks. `row` is the ID of the row of what is open.
+const tasksPart = (goals, row, told) => {
+  const of = taskRows(goals),
+    notes = untoldTasks(),
+    unsure = notes ? '+' : ''
+  return `<section id="tasks"><h2>Tasks</h2>${[...of.run, ...of.fail, ...of.you].map((x) => card(x, x.id === row)).join('')}${Object.keys(
+    LISTS,
+  )
+    .map((k) => {
+      const c = of[k].length + (k === 'done' ? shownOf(D.doneEarlier) : 0)
+      return k === 'unknown' && !c
+        ? ''
+        : linkRow('tasks-' + k, listTo(k), '', GROUPS[k], ['', c || !unsure ? c + unsure : 'Not known'], 'tasks-' + k === row)
+    })
+    .join('')}${notIn(notes, told)}</section>`
+}
+// One of the lists, opened.
+const listHtml = (goals, k) => {
+  const L = taskRows(goals)[k],
+    early = k === 'done' ? shownOf(D.doneEarlier) : 0,
+    notes = untoldTasks()
+  return (
+    (L.map((x) => card(x)).join('') || (early ? '' : none(notes ? 'Not known.' : 'No task is here.'))) +
+    dim(early && `${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) +
+    notes
+  )
 }

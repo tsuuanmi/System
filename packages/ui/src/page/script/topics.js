@@ -356,45 +356,37 @@ const isNew = (t) => t.insights.some((x) => dayOf(x.since) === dm(clock())),
     if (t.at) return ''
     const [next] = asksNext([t])
     return next ? 'Answers from ' + soon(next.at) : ''
-  },
-  // How many parts of its outline are missing.
-  partsSay = ({ points }) => {
-    const left = points.filter((p) => p.state !== 'answered'),
-      open = left.filter((p) => p.state !== 'unknown').length
-    return open
-      ? n(open, 'part') + ' missing'
-      : left.length
-        ? n(left.length, 'part') + ' not known'
-        : points.length
-          ? 'Complete'
-          : 'No parts yet'
   }
+// How many points of these outlines are answered, as 8/23, or "Done" where all are. "+" stands where it may be more: a point whose state is not
+// known, and where `less` is so an outline that was not read. Nothing where there is no point.
+// What is asked of these Topics now comes first, and what `paused` says before the points.
+stageOf = (topics, paused, less) => {
+  const points = topics.flatMap((t) => t.outline?.points || []),
+    many = (state) => points.filter((p) => p.state === state).length,
+    done = many('answered')
+  if (asksNow(topics).length) return ['runs', 'Asking']
+  if (paused) return ['', 'Paused']
+  if (!points.length) return
+  if (done === points.length && !less) return ['', 'Done']
+  return ['', `${done}${many('unknown') ? '+' : ''}/${points.length}${less ? '+' : ''}`]
+}
 
-// The row of a Topic with how far it is: what is wrong with it, else how many questions are asked now, that they were not read or how many parts
-// are missing. Without an outline that something came today, when its first answers come, or the time of its report or its newest answer.
-const topicRow = (t, now) => {
-  const wrong = cap1(faultsOf(t).join(', ')),
-    asks = asksNow([t]).length
-  return linkRow(
+// The row of a Topic with how far it is, as that of a goal has it. Without an outline that something came today, when its first answers come, or
+// the time of its report or its newest answer. What is wrong with it stands below its name. `paused` is whether its goal is.
+const topicRow = (t, paused) =>
+  linkRow(
     'topic-' + t.key,
     topicTo(t),
     t.project,
     t.title,
-    wrong
-      ? ['failed', wrong]
-      : asks
-        ? ['runs', 'Asking ' + asks]
-        : [
-            '',
-            (t.schedules.some((s) => s.turn?.failed) && 'Questions not read') ||
-              (t.outline && partsSay(t.outline)) ||
-              (isNew(t) && 'New today') ||
-              coming(t) ||
-              (t.at ? dayOr(t.at) : idle(t)),
-          ],
-    now,
+    stageOf([t], paused || idle(t) === 'Paused', false) ?? [
+      '',
+      t.outline ? 'No points yet' : (isNew(t) && 'New today') || coming(t) || (t.at ? dayOr(t.at) : idle(t)),
+    ],
+    false,
+    '',
+    cap1([...faultsOf(t), t.schedules.some((s) => s.turn?.failed) && 'questions not read'].filter(Boolean).join(', ')),
   )
-}
 
 // The files that are left out of these, those of learning or of research, with why, and how many more of a Project were not read, as
 // far as `is` holds for them.

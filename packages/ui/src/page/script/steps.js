@@ -58,22 +58,22 @@ const usd = (v) =>
   tries = (c) => (c === 1 ? '1 try' : c + ' tries'),
   dots = (L) => L.filter(Boolean).join(' · ')
 
-// A line of an opened Work: a name and what came of it, then its time and its cost. A figure that a Worker did not give is left out, and a
-// sum that lacks one ends in "+". The heading above says the day `onDay`; only another is said here.
+// A figure that a Worker did not give is left out, and a sum that lacks one ends in "+". The day that stands above the steps now is `onDay`; only
+// another is said with an hour.
 let onDay = '',
   rounds = {}
-// The hour of a step, with the day where that is another.
+// The hour of a try, with the day where that is another.
 const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
-  oneLine = (name, [kind, says], { time, cost }) =>
-    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}</span><span class="f">${e(time)}</span><span class="f">${e(cost)}</span></div>`,
-  // When a step or a try began, who did it, and what it read and wrote, as the details have it.
-  usedOf = (at, { who, where, given, cached, got }) =>
+  // When a try began where no line above says it, who did it, what it read and wrote, and how long it took and what it cost, as the details have it.
+  usedOf = (at, { who, where, given, cached, got, time, cost }) =>
     dim(
       [
         at && 'Began ' + hourOf(at),
         [who, where].filter(Boolean).join(' on '),
         (given || cached || got) &&
           'Tokens ' + [given && given + ' in', cached && cached + ' cached', got && got + ' out'].filter(Boolean).join(', '),
+        time,
+        cost,
       ]
         .filter(Boolean)
         .join(' · '),
@@ -138,11 +138,19 @@ const stepCame = (s) => {
   const last = s.attempts.at(-1),
     state = s.state === 'running' && last?.status === 'not confirmed stopped' ? last.status : s.state,
     many = s.tries > 1 && tries(s.tries),
-    since = state === 'running' && last?.startedAt && 'since ' + hourOf(last.startedAt),
-    says = state === 'pending' ? (last ? 'not finished' : 'not begun') : since || word(state, s.kind === 'check'),
-    [kind, came] = cameOf(state, says, judged(s))
-  // A step of a Worker that ended well needs no word for it.
-  return [kind, dots([many, (kind || state !== 'succeeded' || s.kind === 'check') && came])]
+    says = state === 'pending' ? (last ? 'not finished' : 'not begun') : word(state, s.kind === 'check'),
+    [kind, came] = cameOf(state, says, judged(s)),
+    well = state === 'succeeded' && !kind,
+    // How many important findings a review named, where it says so.
+    found = well ? last?.reading?.important : undefined
+  return [
+    found ? 'failed' : kind,
+    cap1(
+      [found === undefined ? (well ? says : came) : found ? n(found, 'important finding') : 'no important finding', many]
+        .filter(Boolean)
+        .join(', '),
+    ),
+  ]
 }
 
 // The cells of a line that a Worker wrote with bars; the names of columns, which stand in brackets in the words before a table, make none.
@@ -240,12 +248,12 @@ const REVIEWED =
       two = most && uncut(most)
     return !two || letters(text) - letters(two) < 60 ? [text, ''] : [two, text.slice(two.length).trim()]
   },
-  // The same of what a Worker said, the first two sentences of its opening: the rest has also the words that these leave out before them.
+  // The same of what a Worker said, the first two sentences of its opening: the rest has also the headings and the words that these leave out before them.
   partedSaid = (said = '') => {
     const all = said.trim(),
       text = heard0(all),
       [first] = parted(opening(all)),
-      before = all.slice(0, all.length - text.length).replace(/^#{1,6} .*$/gm, '')
+      before = all.slice(0, all.length - text.length)
     return [
       first,
       [before, text.slice(first.length)]
@@ -393,8 +401,9 @@ const roundOf = (w, s) => {
   rounds[kind] = (rounds[kind] || 0) + 1
   return cap(kind) + (rounds[kind] > 1 ? ' ' + rounds[kind] : '')
 }
-// A step as its line, with why it failed below it, and what the details have of it: when it began, by whom, its tokens, its tries and what
-// its Worker said, of which `more` is the rest where the beginning stands above.
+// A step in the timeline: when it began, its name, and below that one line on how it came out, with why it failed; before the first of another day
+// that day. And what the details have of it: by whom, its tokens, its time and cost, its tries and what its Worker said, of which `more` is the rest
+// where the beginning stands above.
 const stepRow = (w, s, more) => {
   const L = s.attempts,
     last = L.at(-1),
@@ -402,17 +411,22 @@ const stepRow = (w, s, more) => {
     why = (broke && ((s === brokeAt(w) && endedBy(w)) || cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
     said = more ?? ((s.state === 'succeeded' && last?.said) || ''),
     one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
-    // The line of one that runs says since when.
-    began = !(one && s.state === 'running') && L[0]?.startedAt,
+    // Of tries that are not shown it is not known when the first began.
+    began = s.earlier ? undefined : L[0]?.startedAt,
+    day = began && dm(began) !== onDay ? dm(began) : '',
     // What stands above it already is not said again.
-    note = (t) => dim(t && !why.startsWith(t.replace(/\.$/, '')) && !(why.endsWith('…') && t.startsWith(why.slice(0, -1))) && t),
-    triesHtml = L.map((a, i) => {
+    note = (t) => dim(t && !why.startsWith(t.replace(/\.$/, '')) && !(why.endsWith('…') && t.startsWith(why.slice(0, -1))) && t)
+  if (day) onDay = day
+  const triesHtml = L.map((a, i) => {
       const lost = a.status === 'lost',
         [kind, came] = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + hourOf(a.endedAt) : word(a.status, s.kind === 'check'), a),
         say = a === last ? note : dim,
         figures = figuresOf(s, a)
       return (
-        (one ? '' : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], figures) + usedOf(a.startedAt, figures)) +
+        (one
+          ? ''
+          : `<p class="try">Try ${(s.earlier || 0) + i + 1}${came ? ` <span class="st ${kind}">${e(cap1(came))}</span>` : ''}</p>` +
+            usedOf(a.startedAt !== began && a.startedAt, figures)) +
         say(wasOff(a)) +
         say(a.reason && cap1(because(a.reason)))
       )
@@ -420,13 +434,15 @@ const stepRow = (w, s, more) => {
     figures = figuresOf(s),
     name = roundOf(w, s),
     inside =
-      (one || s.tries > 1 ? usedOf(began, figures) : '') +
+      (one || s.tries > 1 ? usedOf('', figures) : '') +
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
       (said.trim() && (more ? dim('It said more:') : '') + textHtml(said.trim()))
+  const [kind, came] = stepCame(s),
+    now = kind === 'runs' ? ' aria-current="step"' : last ? '' : ' class="later"'
   return [
-    `<li>${oneLine(name, stepCame(s), figures)}${why && `<p class="bad">${inline(why)}</p>`}</li>`,
+    `${day && `<li class="day"><span class="at">${day}</span><div></div></li>`}<li${now}><span class="at">${began ? hm(began) : ''}</span><div><p class="sn">${e(name)}</p><p class="how${kind === 'failed' || why ? ' bad' : ''}">${e(came)}${why && '. ' + inline(why)}</p></div></li>`,
     inside && `<h4 class="hh">${e(name)}</h4>${inside}`,
   ]
 }
@@ -498,26 +514,35 @@ const chainHtml = (X, chain, prs) => {
   rounds = {}
   const [first] = chain,
     read = chain.filter(({ w }) => w?.steps),
-    began = read.flatMap(({ w }) => w.steps.flatMap((s) => s.attempts.map((a) => a.startedAt))).find(Boolean),
     [goal, moreGoal] = parted(first.w?.asked?.goal.trim() ?? ''),
     writing =
       first.x.workflow === 'development' &&
       first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded' && s.attempts.length),
     [changed, more] = partedSaid((writing && writing.attempts.at(-1).said) || ''),
     wrote = changed && { step: writing, more },
-    day = began ? dm(began) : ''
-  onDay = day
+    // Of several changes what this one took and cost; of one alone the facts of the task say it, and of one step its own line.
+    sums =
+      prs || read.flatMap(({ w }) => w.steps).filter((s) => s.attempts.length).length < 2
+        ? ''
+        : sumOf(read.map(({ w }) => w))
+            .filter(Boolean)
+            .join(' · ')
+  onDay = ''
   const works = chain.map(({ info, w, x }) => {
       const rows = w?.steps ? stepRows(w, x, wrote) : []
       return [
-        (w?.steps ? `<ol class="steps">${rows.map(([line]) => line).join('')}</ol>` : '') + stateOf(X, info, w, x),
+        (w?.steps ? `<ol class="timeline">${rows.map(([line]) => line).join('')}</ol>` : '') + stateOf(X, info, w, x),
         rows.map((r) => r[1]),
       ]
     }),
     [asked0, proof] = evidence(read, read.length < chain.length),
-    details = (moreGoal && `<h4 class="hh">Why, the rest</h4>${textHtml(moreGoal)}`) + works.flatMap(([, rest]) => rest).join('') + proof
+    details =
+      dim(sums && 'The whole change: ' + sums) +
+      (moreGoal && `<h4 class="hh">Why, the rest</h4>${textHtml(moreGoal)}`) +
+      works.flatMap(([, rest]) => rest).join('') +
+      proof
   return `<div class="behind">${about('Why', goal && textHtml(goal))}${about('What changed', changed && textHtml(changed))}${about(
-    `How it went${day && `<span class="on">${day}</span>`}`,
+    'How it went',
     works.map(([html]) => html).join('') + unsaid(read, prs),
   )}${asked0}${details && fold('details ' + first.id, '<h3>Details</h3>', `<div class="rest">${details}</div>`)}</div>`
 }

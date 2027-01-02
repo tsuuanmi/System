@@ -24,8 +24,7 @@ const plain = (t) => {
     if (!form) break
     parts[i] = parts[i].replace(...form)
   }
-  return parts
-    .join('; ')
+  return times(parts.join('; '))
     .replace(/w-[0-9a-f]{16}/g, 'a Work')
     .replace(/nothing further is linked$/, 'the list does not say what comes next')
 }

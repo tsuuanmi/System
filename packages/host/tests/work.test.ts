@@ -1084,10 +1084,10 @@ StatementSync.prototype.run = function (...values) {
     assert.deepEqual(readings(view), [
       ['implement', undefined],
       ['check', undefined],
-      ['review', { commit: parent, verdicts: [{ label, word: 'not-met', evidence: 'sum.mjs:1' }] }],
+      ['review', { commit: parent, important: 1, verdicts: [{ label, word: 'not-met', evidence: 'sum.mjs:1' }] }],
       ['repair-1', undefined],
       ['check-1', undefined],
-      ['review-1', { commit, verdicts: [{ label, word: 'met', evidence: 'sum.test.mjs:4' }] }],
+      ['review-1', { commit, important: 0, verdicts: [{ label, word: 'met', evidence: 'sum.test.mjs:4' }] }],
     ])
     assert.equal(view.acceptance, 'unverified')
     assert.ok(!JSON.stringify(storedRecord(home, work)).includes('"reading"'), 'nothing of it is stored')
@@ -1098,7 +1098,7 @@ StatementSync.prototype.run = function (...values) {
     })
     const reviewed = await finished(home, review.work)
     assert.equal(reviewed.status, 'succeeded', reviewed.reason)
-    assert.deepEqual(readings(reviewed), [['review', { commit, verdicts: [{ label, word: 'unknown', evidence: 'not opened' }] }]])
+    assert.deepEqual(readings(reviewed), [['review', { commit, important: 0, verdicts: [{ label, word: 'unknown', evidence: 'not opened' }] }]])
     assert.match(reviewed.steps[0]!.attempts[0]!.worker!, /^claude-code\/2$/, 'the Attempt says who read')
   })
 

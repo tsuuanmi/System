@@ -23,8 +23,9 @@ type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
 const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
 
 /** What a reader said of the criteria, cut as a report is; without `verdicts` where the text of the review could not be read. */
-const readOf = ({ commit, verdicts, omitted = 0 }: NonNullable<Attempt['reading']>) => ({
+const readOf = ({ commit, important, verdicts, omitted = 0 }: NonNullable<Attempt['reading']>) => ({
   commit,
+  important,
   verdicts: verdicts
     ?.toSorted((a, b) => WORDS.indexOf(a.word) - WORDS.indexOf(b.word))
     .slice(0, CRITERIA)

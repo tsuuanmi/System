@@ -95,7 +95,8 @@ const again0 = (page) => {
 }
 
 // Whether this, or else what has the focus, is a row of the list that stands beside what was chosen.
-const onList = (x = document.activeElement) => /^(direction-|task-|now-|topic-|off-|well-|schedule$)/.test(x?.id)
+const onList = (x = document.activeElement) =>
+  /^(direction-|task-|tasks-|topics-|now-|off-|well-|schedule$)/.test(x?.id) && !x.closest?.('.pane')
 
 addEventListener('hashchange', () => {
   renewed()
@@ -128,9 +129,14 @@ addEventListener('hashchange', () => {
     else if (last === LIMITS && product && !onList()) want = 'product-' + product.key
   } else if (same && at(last) === 'goals') {
     const all = places(),
-      { t, task, x } = openIn(all)
-    // The way back to the list is to the row of what was left.
-    if (!t && !task && !x && (!wide() || !onList())) want = rowIn(openIn(all, from)) ?? want
+      now = openIn(all),
+      left0 = openIn(all, from),
+      row = rowIn(left0, all)
+    // The way back to the page, or to the goal or the list that holds it, is to the row of what was left.
+    if (!now.t && !now.task && (!wide() || !onList())) {
+      if (!now.x && !now.list && !now.rest) want = row ?? want
+      else if (row === rowIn(now, all)) want = rowWithin(left0) ?? want
+    }
   }
   if (same && wide()) {
     if (!onList()) want ??= 'mid'

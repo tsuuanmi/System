@@ -1,5 +1,19 @@
+// When the Work of these that runs began, the first of several.
+const runsSince = (X, L) =>
+  L.filter((info) => info.status === 'running')
+    .map((info) => info.at || X.full.get(info.id)?.admittedAt || D.running.find((r) => r.id === info.id)?.since)
+    .filter(Boolean)
+    .sort()[0]
+// Whether a change failed after that time: a failure that the one that runs does not show.
+const failedSince = (chain, prs, since) =>
+  !!since &&
+  chain.at(-1).x.status === 'failed' &&
+  !chain.some((c) => c.info.status === 'running') &&
+  !['merged', 'closed'].includes(pullOf(chain, prs)?.state) &&
+  lastOf(chain) > since
+
 // These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first, or
-// where nothing does the change of the newest Work, then what has an open one of the pull requests `prs`.
+// where nothing does the change of the newest Work, then what failed since that began, then what has an open one of the pull requests `prs`.
 const chains = (X, L, prs = []) => {
   const all = new Map(L.map((info) => [info.id, { id: info.id, info, w: X.full.get(info.id), x: known(info, X.full.get(info.id)) }])),
     root = (one, seen = new Set()) => {
@@ -14,17 +28,25 @@ const chains = (X, L, prs = []) => {
     else found.get(of).push(one)
   }
   const runs = L.some((info) => info.status === 'running'),
+    since = runsSince(X, L),
     last = (chain) =>
-      chain.some((c) => (runs ? c.info.status === 'running' : c.id === L[0].id)) ? 0 : pullOf(chain, prs)?.state === 'open' ? 1 : 2
+      chain.some((c) => (runs ? c.info.status === 'running' : c.id === L[0].id))
+        ? 0
+        : failedSince(chain, prs, since)
+          ? 1
+          : pullOf(chain, prs)?.state === 'open'
+            ? 2
+            : 3
   return [...found.values()].reverse().sort((a, b) => last(a) - last(b))
 }
 
 // The pull request of a change, as the list or its Works name it, with its state where it is one of `prs`. Of two with its number, in two
-// repositories, it is the one with its address.
+// repositories, it is the one with its address. Where the list has no address of it, it is that which a Work of the change published.
 const pullOf = (chain, prs) => {
   const c = chain.findLast((c) => c.info.pull || c.w?.pr)
   if (!c) return
-  const { number, url } = c.info.pull ?? { number: c.w.pr, url: c.w.published?.url },
+  const number = c.info.pull?.number ?? c.w.pr,
+    url = c.info.pull?.url ?? chain.findLast(({ w }) => w?.published?.number === number)?.w.published.url,
     same = prs.filter((p) => p.number === number),
     its = same.length > 1 ? same.find((p) => url && p.url?.toLowerCase() === url.toLowerCase()) : same[0]
   return { number, told: !!its, state: its?.state, url: its?.url ?? url }
@@ -38,8 +60,12 @@ const lastOf = (chain) =>
     .sort()
     .at(-1)
 
-// One change stands open: the first, or the one that was pressed. Where there are more it has its name and its facts above it, and each
-// other one is a line below it, which shows that one in its place. `said` is the title above them and `prs`
+// Why the last Work of a change failed, as far as it was read.
+const whyFailed = ({ w, x }) =>
+  !w?.steps ? 'Why it failed was not read.' : endedBy(x) || cap1(because(brokeAt(w)?.reason || '')) || 'It does not say why it failed.'
+
+// One change stands open: the first, or the one that was pressed. Where there are more it has its name and its state above it, and each
+// other one is a line below it, which shows that one in its place; one that failed since what runs began says why. `said` is the title above them and `prs`
 // are the pull requests there.
 const workRows = (X, all, said, prs = []) => {
   const at = all.find((chain) => chain.some((c) => c.id === X.at)) ?? all[0]
@@ -64,21 +90,19 @@ const workRows = (X, all, said, prs = []) => {
         last: lastOf(chain),
       }
     },
-    { name, kind, pull, says, last } = of(at),
+    { name, kind, pull, says } = of(at),
+    since = runsSince(
+      X,
+      all.flatMap((chain) => chain.map((c) => c.info)),
+    ),
     number = pull && `PR ${pull.number}`,
-    facts = [
-      says && mark([kind, says]).replace(number, () => out0(pull.url, number)),
-      sumOf(at.map((c) => c.w || {}))
-        .filter(Boolean)
-        .join(', '),
-      last && moment(last),
-    ].filter(Boolean),
+    facts = [says && mark([kind, says]).replace(number, () => out0(pull.url, number))].filter(Boolean),
     others = all
       .filter((chain) => chain !== at)
       .map((chain) => {
         const { id } = chain[0],
           one = of(chain)
-        return `<button class="it" id="work-${e(id)}" data-shows="${e(id)}"${tip(one.name)}><span><span data-fit="" class="t">${e(one.name)}</span></span>${mark([one.kind, one.says])}<span class="f">${one.last ? dm(one.last) : ''}</span></button>`
+        return `<button class="it" id="work-${e(id)}" data-shows="${e(id)}"${tip(one.name)}><span><span data-fit="" class="t">${e(one.name)}</span></span>${mark([one.kind, one.says])}<span class="f">${one.last ? dm(one.last) : ''}</span></button>${failedSince(chain, prs, since) ? bad(whyFailed(chain.at(-1))) : ''}`
       })
       .join('')
   return `<h3 class="change" id="shown-change" tabindex="-1">${e(name)}</h3><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${chainHtml(X, at)}${others && `<div class="changes"><h3 class="hh">Other changes</h3>${others}</div>`}`
@@ -123,8 +147,12 @@ const standing = (t) => {
   }
 }
 
-// When a task was done: a list that was written by hand has the day alone.
-const doneOn = (t) => (!t.doneAt ? '' : ' ' + (t.doneAt.length > 10 ? moment : dayOf)(t.doneAt))
+// When a task was done: a list that was written by hand has the day alone. The day `on` stands above the last steps and is not said again.
+const doneOn = (t, on) => {
+  if (!t.doneAt) return ''
+  const day = dayOf(t.doneAt) === on ? '' : dayOf(t.doneAt)
+  return [' ', t.doneAt.length > 10 && hm(t.doneAt), day].filter(Boolean).join(' ').replace(/^ +/, ' ').trimEnd()
+}
 
 // The goal of a task, which leads to it where the page has it. Without the whole list, or the file of the goal, it is not known.
 const goalIn = (t) => {
@@ -154,17 +182,25 @@ const taskHtml = (X) => {
     state = landed(t) ? 'Merged' : own(Object.fromEntries(COL), t.column),
     { says, last } = standing(t),
     done = t.column === 'done',
-    stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t) : ''),
-    sums = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {})))
+    chain = all?.find((chain) => chain.some((c) => c.id === X.at)) ?? all?.[0],
+    // The day that stands above the last of the steps that are shown.
+    on = (chain || [])
+      .flatMap(({ w }) => (w?.steps || []).map((s) => !s.earlier && s.attempts[0]?.startedAt))
       .filter(Boolean)
-      .join(', ')
-      .replace(/\$\S+$/, '$& at API prices'),
+      .map(dm)
+      .at(-1),
+    stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t, on) : ''),
+    since = runsSince(X, t.works || []),
+    [took, cost] = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {}))),
+    // Of one that runs how long it has run stands in the place of the time of its steps.
+    sums = [!since && took, cost && cost + ' at API prices'].filter(Boolean).join(', '),
     facts = [
       SIGNS.includes(t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       goalIn(t),
-      still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
+      still.join(', ') + (last && !done && dayOf(last) !== on ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
+      since && 'Running for ' + ago(since),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
     ].filter(Boolean)
   return [

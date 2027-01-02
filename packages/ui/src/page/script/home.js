@@ -281,7 +281,7 @@ const OPENS = {
       asksNowUse(r)
         ? dimGap(
             r.unusedFrom
-              ? `Without an answer it counts as not used on ${dm(r.unusedFrom, 'long')}.`
+              ? `Without an answer it counts as not used on ${dm(r.unusedFrom)}.`
               : 'It is not known when it was done, so it waits until you answer.',
           )
         : ''

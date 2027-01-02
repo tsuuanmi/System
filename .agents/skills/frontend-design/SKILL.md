@@ -43,17 +43,22 @@ picks. A fault repaired within a layout needs no choice.
   Take the row, the fold and the dot from the scripts of the page before you write one.
 - **Few signs:** one in a row at most, for its state, beside the small pale dot of its Project, which is
   [the same on every page](../../../packages/ui/src/page/script/projects.js). The state is a word too, at the right. A
-  heading of a group has small dim words with their number, and a finished step no sign: what failed or runs has a colour.
+  heading of a group has small dim words with their number.
   A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
 - **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
   page of its own where there is much to read. Each layer adds: of the one before it says again only the name.
-- **Many things** stand in one list down the page, in groups that say what the reader does with them (waits for you, runs, done),
-  each with its count and folded where it can wait.
+- **Many things** stand in one list down the page. What runs, failed or waits for the reader has a row of its own, and what can
+  wait is one row with its count, which opens as a list.
 - **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, with its
   headings to jump by and the source of a citation one press away and all its sources open below it. What else it was made from
   stands behind it. A heading stands above its text, which is as wide as its column.
-- **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each,
-  with its time and cost. The model and the tokens stand behind its press; what failed is open, and an ID stands nowhere.
+- **An opened thing** says its facts once, a small dim word above each value, then what happened. What failed is open, and
+  an ID stands nowhere.
+- **The steps of a task** are a timeline without any sign: at the left when each began, a thin line that joins them, then its name
+  and one line on how it came out. A word says how a step stands, and only one that runs or failed has a colour. How long the
+  task took and what it cost stand once, above; those of a step, its model and its tokens stand in the details.
+- **A date is in numbers,** the day before the month: 08/01, with the year when it is another one. A time is 20:37, and both
+  together are 20:37 08/01. No month and no day of the week has its name.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and at most two
   columns, the list and beside it the opened thing, that reach the bottom edge and each scroll by themselves. Within the opened thing
   nothing stands side by side but the cells of a table and the parts of one row: what belongs to it stands below it. A pane is no

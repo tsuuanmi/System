@@ -208,45 +208,46 @@ textarea:disabled {
 .task {
   overflow-wrap: anywhere;
 }
-/* The steps of a Work, from the first to the last: each a line with its name, what came of it, its time and its cost. None opens. */
+/* The steps of a task, from the first to the last: the time at which each began, a thin line that joins them, and beside it the name with how it
+   came out below. No sign stands there: a word and its colour say how a step stands. */
+.timeline,
 .steps {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.steps > li {
+.timeline > li {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr);
   margin: 0;
 }
-:is(.steps, .rest) .line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(4.5rem, auto) minmax(3.6rem, auto);
-  gap: var(--s5);
-  align-items: baseline;
+.timeline > li > div {
+  border-inline-start: 1px solid var(--mid);
+  padding: var(--s2) 0 var(--s5) var(--s6);
+  overflow-wrap: anywhere;
 }
-:is(.steps, .rest) .line > :first-child:not(.need) {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--s4);
-  align-items: baseline;
-}
-.steps > li > .line {
-  padding: var(--s3) 0;
-}
-:is(.steps, .rest) .st {
+.timeline .at {
+  padding-top: var(--s2);
+  color: var(--dim);
   font-size: var(--small);
-  white-space: normal;
+  font-variant-numeric: tabular-nums;
 }
-.sn {
-  font-size: var(--body);
-  white-space: nowrap;
+.timeline .how {
+  font-size: var(--small);
 }
-.steps p.bad {
-  margin: 0 0 var(--s4);
+.timeline .how:not(.bad),
+.timeline .later {
+  color: var(--dim);
+}
+.timeline .how.bad {
   font-weight: var(--plain);
 }
+.timeline [aria-current] .sn {
+  color: var(--blue);
+}
 /* How a Work ended, or why its steps are not there, stands below them. */
-.steps + :is(p, .bad, .d) {
-  margin: 0 0 var(--s6);
+.timeline + :is(p, .bad, .d) {
+  margin: var(--s4) 0 var(--s6);
 }
 
 /* The details: text below the name of each step and each criterion. What was said stands apart from the line of the figures. */
@@ -262,7 +263,7 @@ textarea:disabled {
 .rest > .d + .whole {
   margin-top: var(--s4);
 }
-.rest > .line {
+.rest > .try {
   margin-top: var(--s4);
 }
 .rest .whole li + li {
@@ -292,9 +293,13 @@ textarea:disabled {
   display: inline;
 }
 
-/* The criteria of a change: the beginning of each on one line with its state, and of one that is not shown all of it, and why. */
-.steps.proof .line {
+/* The criteria of a change, which are no steps: the beginning of each on one line with its state, and of one that is not shown all of it, and why. */
+.proof .line {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s5);
+  align-items: baseline;
+  padding: var(--s3) 0;
 }
 .proof .need {
   overflow: hidden;

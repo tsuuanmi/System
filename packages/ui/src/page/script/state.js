@@ -18,9 +18,8 @@ const S = {
   top: 0,
   // The thing that is off and stands beside the list by itself, by its row.
   off: '',
-  // The row of what was last opened beside the list of the page Work, by which a new one is brought into view, and the group where a task stood.
+  // The row of what was last opened beside the list of the page Work, by which a new one is brought into view.
   row: '',
-  part: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,

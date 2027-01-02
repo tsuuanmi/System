@@ -414,6 +414,7 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
     ],
   )
   assert.equal(reading(50).left, undefined)
+  assert.equal(reading(1, { important: 2 }).important, 2)
   // A review whose text could not be read is not one without verdicts.
   assert.deepEqual([reading(0), reading(0, { verdicts: undefined })], [{ commit: 'a'.repeat(40), verdicts: [] }, { commit: 'a'.repeat(40) }])
   // A publication that was tried again moved the time of the last event: the end is not known.

@@ -60,7 +60,7 @@
 #view .changes .it .t {
   -webkit-line-clamp: 1;
 }
-:is(.changes, .steps) .f {
+.changes .f {
   flex: none;
   min-width: 56px;
   color: var(--dim);

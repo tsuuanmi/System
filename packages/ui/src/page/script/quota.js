@@ -17,20 +17,11 @@ const fuller = (a) => {
   return L.filter((w) => !two.includes(w) && two.every((x) => x.used < w.used)).sort((x, y) => y.used - x.used)[0]
 }
 
-// A time today, a day at most six days away, else a date.
-const again = (t) =>
-  dm(t) === dm(clock())
-    ? hm(t)
-    : Math.abs(new Date(t) - clock()) < 5184e5
-      ? z({ weekday: 'short' }).format(new Date(t)) + ' ' + hm(t)
-      : dm(t)
+// A time today, else a day, with its time where that is at most six days away.
+const again = (t) => (dm(t) === dm(clock()) ? hm(t) : Math.abs(new Date(t) - clock()) < 5184e5 ? moment(t) : dm(t))
 
 // The same, always with the time of day.
-const soon = (t) => {
-  const day = again(t),
-    time = hm(t)
-  return day.endsWith(time) ? day : day + ' ' + time
-}
+const soon = till
 
 // When the last of its windows that are at the ceiling resets, where each says so.
 const lowers = (a) => {
