@@ -16,6 +16,9 @@ let D,
   want,
   fresh,
   away,
+  // When the page asked last, and whether an ask of what runs fell due while nobody saw it.
+  askedAt,
+  missed = false,
   // The row of a list to bring into view, and the view that was drawn last.
   shownRow,
   drawn

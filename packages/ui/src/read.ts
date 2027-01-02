@@ -1,11 +1,12 @@
 /**
- * One read of System: the operations of `@system/api` that the view is made of, asked over the socket of the Host
+ * The reads of System: the operations of `@system/api` that the view is made of, asked over the socket of the Host
  * home. Nothing else is asked, and none of these changes anything.
  */
 import type { Input, OperationName } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
 import { ApiError, projectName } from '@system/api'
 import { readNames } from './names.ts'
+import type { Rows } from './runs.ts'
 import { view, type Answer, type View } from './view.ts'
 import { cut } from './text.ts'
 import { type Asked, detail, type Work } from './work.ts'
@@ -24,6 +25,8 @@ const PAGES = 100
 const RESULTS = 100
 /** A read that takes longer fails. */
 const READ_MS = 60_000
+/** So does a short read, which an answer waits for. */
+const RUNS_MS = 10_000
 
 /** Over the socket in the Host home. */
 export function hostSession(home: string): Session {
@@ -158,6 +161,32 @@ async function within<T>(session: Session, ms: number, reading: Promise<T>): Pro
 
 /** Read once, within `ms`, with the names file when one is given. */
 export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile, ms))
+
+/**
+ * What runs now, within `ms`, from the rows of `work.list` alone: those of every Work that runs and of each that ran in
+ * `last`, the last whole read. It asks no operation that asks the git host, and fails where a page does.
+ */
+export function readRuns(session: Session, last: View, ms = RUNS_MS): Promise<Rows> {
+  const answer = asker(session)
+  const reading = async () => {
+    const rows: Rows = new Map()
+    const missing = new Set(last.running.map(({ id }) => id))
+    let after: string | undefined
+    for (let page = 0; page < PAGES; page++) {
+      const next: Answer<'work.list'> = await answer('work.list', { after, limit: 200 })
+      if ('failed' in next) throw new Error(next.failed)
+      for (const row of next.result.works) {
+        rows.set(row.id, row)
+        missing.delete(row.id)
+      }
+      after = next.result.next
+      // The newest come first, also before these Works those that `status` left out, which are the newest that run.
+      if (after === undefined || !missing.size) return rows
+    }
+    throw new Error(`the list of Works has over ${PAGES} pages`)
+  }
+  return within(session, ms, reading())
+}
 
 /** What the Task in this Artifact asks for, when its first page has it whole. */
 async function askedOf(answer: ReturnType<typeof timely>, artifact: string): Promise<Asked | undefined> {

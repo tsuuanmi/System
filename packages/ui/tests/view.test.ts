@@ -1,6 +1,8 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { operations } from '@system/api'
+import { lay, type Rows } from '../src/runs.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
 import { AT, FAILED, hostStatus, questionOf, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
@@ -459,4 +461,85 @@ test('a Work of a dialog names the pull request it published to or reviews', () 
     290,
   )
   assert.equal(detail({ ...work, publication: { attempts: [], number: 291 } }).pr, 291)
+})
+
+/** The rows of a short read: each Work with what its row has of its own. */
+const rowsOf = (rows: Record<string, object>): Rows =>
+  new Map(
+    operations['work.list'].result
+      .parse({
+        works: Object.entries(rows).map(([id, more]) => ({ id, status: 'running', workflow: 'development', project: 'shop', admittedAt: AT, ...more })),
+      })
+      .works.map((row) => [row.id, row]),
+  )
+const since = '2026-01-15T09:05:00.000Z'
+
+test('what runs now says the step of each Work; where a row does not, as of an older Host, or there is none, the step of the whole read stays', () => {
+  const whole = view(answers({}, (answer) => (answer.running.items[0].waiting = 'a free Slot')))
+  const [was] = whole.running
+  assert.deepEqual([was!.step, was!.workers, was!.waiting], ['implement', ['claude-code/1'], undefined])
+  const waits = view(
+    answers(
+      { shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'pending', []]]) }]] },
+      (answer) => (answer.running.items[0].waiting = 'a free Slot'),
+    ),
+  )
+  const now = (rows: Record<string, object>, from = whole) =>
+    lay(from, rowsOf(rows)).running.map(({ id, step, stepSince, workers, waiting }) => [id, step, stepSince, workers, waiting])
+  for (const rows of [{}, { [RUNNING]: {} }] as Record<string, object>[])
+    assert.deepEqual(now(rows), [[RUNNING, 'implement', undefined, ['claude-code/1'], undefined]])
+  assert.deepEqual(now({ [RUNNING]: { runs: { step: 'implement', check: false, since } } }), [[RUNNING, 'implement', since, ['claude-code/1'], undefined]])
+  // Whose Worker runs another step is not known.
+  assert.deepEqual(now({ [RUNNING]: { runs: { step: 'check', check: true, since } } }), [[RUNNING, 'check', since, [], undefined]])
+  // A Work of which nothing runs waits, also where what for is not known.
+  const unsaid = 'what the next whole read says'
+  assert.deepEqual(now({ [RUNNING]: { runs: {} }, [SECOND]: { runs: {} } }), [
+    [RUNNING, undefined, undefined, [], unsaid],
+    [SECOND, undefined, undefined, [], unsaid],
+  ])
+  assert.deepEqual(now({ [RUNNING]: { runs: {} } }, waits), [[RUNNING, undefined, undefined, [], 'a free Slot']])
+  assert.deepEqual(now({ [RUNNING]: { runs: { step: 'implement', check: false, since } } }, waits), [[RUNNING, 'implement', since, [], undefined]])
+  assert.deepEqual(now({ [SECOND]: {} })[1], [SECOND, undefined, undefined, [], undefined], 'a new one of an older Host')
+})
+
+test('a Work that has ended runs nowhere in the view, and one that began is a task of its own; what the lists know to have ended does not run again', () => {
+  const research = { ...researchList().results[0]!, work: SECOND, status: 'running' as const }
+  const item = listItem('two', {
+    state: 'in progress',
+    because: `#12 is open; ${RUNNING}, ${SECOND} run`,
+    works: [
+      { id: RUNNING, workflow: 'development', status: 'running' },
+      { id: SECOND, workflow: 'research', status: 'running' },
+      { id: FAILED, workflow: 'development', status: 'succeeded' },
+    ],
+  })
+  const whole = view(
+    answers(
+      {
+        shown: [],
+        research: { result: { results: [research] } },
+        lists: [['shop', { result: { project: 'shop', items: [item], doneEarlier: 0 } } as never]],
+      },
+      (answer) => {
+        answer.running.items.push({ id: SECOND, workflow: 'research', project: 'shop', admittedAt: AT })
+        answer.running.omitted = 1
+      },
+    ),
+  )
+  const began = 'w-00000000000000aa'
+  const review = { project: 'library', reviews: { number: 41, url: 'https://example.com/shop/pull/41' }, admittedAt: since }
+  const laid = lay(whole, rowsOf({ [began]: review, [SECOND]: { status: 'failed' }, [FAILED]: {}, [RUNNING]: {} }))
+  assert.deepEqual([laid.running.map(({ id }) => id), laid.runningLeft, laid.results[0]!.status], [[RUNNING, began], 0, 'failed'])
+  const [two, alone, ...more] = laid.tasks
+  assert.deepEqual(
+    [two!.because, two!.runs, two!.works!.map(({ status }) => status), two!.column],
+    [`#12 is open; ${RUNNING} runs`, [RUNNING], ['running', 'failed', 'succeeded'], 'progress'],
+  )
+  assert.deepEqual([alone!.id, alone!.title, alone!.project, alone!.runs, more], [began, 'A receipt shows the tax', 'library', [began], []])
+  assert.ok(laid.projects.includes('library'))
+  const none = lay(whole, rowsOf({ [SECOND]: { status: 'failed' }, [RUNNING]: { status: 'succeeded' } }))
+  assert.deepEqual([none.running, none.tasks.map(({ because, runs }) => [because, runs])], [[], [[`#12 is open; ${RUNNING}, ${SECOND} ended`, []]]])
+  // A task that a Work was by itself goes with it.
+  const sole = view(answers({}, (answer) => (answer.todo.items = [])))
+  assert.deepEqual([sole.tasks.length, lay(sole, rowsOf({ [RUNNING]: { status: 'succeeded' } })).tasks], [1, []])
 })

@@ -157,6 +157,45 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.ok(view.project)
 })
 
+test('the list gives of a Work that runs the step that runs, whether it is the Check, and since when its first try began; of one that waits that none runs, and of an ended one nothing', async () => {
+  const row = async (id: string) => (await listPage()).works.find((one) => one.id === id)!
+  const held: Awaited<ReturnType<typeof row>>[] = []
+  const second = registerWorker('fake/2')
+  let tries = 0
+  const done = behave.worker
+  behave.worker = async (request, ref) => {
+    held.push(await row(request.work))
+    return ++tries === 1 ? { status: 'failed', reason: 'out of quota', unavailable: 'quota' } : done(request, ref)
+  }
+  behave.check = async (request) => {
+    held.push(await row(request.work))
+    return passing(request)
+  }
+  const { work: id } = await submit()
+  const { steps } = await finished(id)
+  assert.deepEqual(
+    steps.map(({ attempts }) => attempts.length),
+    [2, 1],
+  )
+  const implement = { step: 'implement', check: false, since: steps[0]!.attempts[0]!.startedAt }
+  assert.deepEqual(
+    held.map(({ runs }) => runs),
+    [implement, implement, { step: 'check', check: true, since: steps[1]!.attempts[0]!.startedAt }],
+  )
+  assert.equal('runs' in (await row(id)), false)
+  // The one Slot is taken, so nothing of the next one runs.
+  const gate = Promise.withResolvers<void>()
+  behave.worker = (request, ref) => gate.promise.then(() => done(request, ref))
+  const { work: holds } = await submit()
+  await until(() => work.show(holds)!.steps[0]!.state === 'running')
+  const { work: waits } = await submit()
+  assert.deepEqual([(await row(holds)).runs?.step, (await row(waits)).status, (await row(waits)).runs], ['implement', 'running', {}])
+  gate.resolve()
+  await finished(holds)
+  await finished(waits)
+  second()
+})
+
 it('a skill that the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
   const dir = join(scratch, 'own')
   await git(stranger, ['worktree', 'add', '--quiet', '--detach', dir])
@@ -1478,6 +1517,8 @@ it('an earlier Host keeps its Attempt and resources until its port confirms stop
     const unstopped = `Attempt ${attempt} of an earlier Host is not confirmed stopped`
     assert.equal(work.show(orphan)?.waiting, `${unstopped}: its Account missing is not in the settings`)
     assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort())
+    const listed = (await every()).find(({ id }) => id === orphan)!
+    assert.deepEqual([listed.status, listed.runs], ['running', {}], 'the list does not say that it runs')
     if (slots === 1) assert.match(work.show(sameRepo.work)?.waiting ?? '', /a slot: 1 of 1 taken/)
     assert.ok(!seen.worker.some((request) => request.work === orphan || request.work === extra), 'no replacement starts before settlement')
     if (slots === 1) assert.match(work.show(other.work)?.waiting ?? '', /slot.*earlier Host/)

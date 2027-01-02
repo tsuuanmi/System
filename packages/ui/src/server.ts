@@ -21,8 +21,9 @@ import { readNames } from './names.ts'
 import { readPage } from './page.ts'
 import { ownConnections } from './peer.ts'
 import { readOperations } from './operations.ts'
-import { read, readAnswer, readWorks, type Session } from './read.ts'
+import { read, readAnswer, readRuns, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
+import { lay, type Rows } from './runs.ts'
 import type { Schedules } from './schedules.ts'
 import type { View } from './view.ts'
 
@@ -56,6 +57,8 @@ const STALE_MS = 4.5 * 60_000
 const FLOOR_MS = 15_000
 /** After a read that failed, only a press on "Read again" begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
 const RETRY_MS = 60_000
+/** What runs is read by itself when an ask comes this long after it was last read, or tried. Under the minute after which the page asks again, so that an ask that comes a little early reads it too. */
+const RUNS_MS = 45_000
 /** The most Works of a task one answer holds. */
 const WORKS = 50
 /** A text of at most this many characters goes as it is: compressed it is hardly shorter. */
@@ -65,9 +68,18 @@ const MOST_LOGIN = 256 * 1024
 /** While a new login waits for the word of the Host, its view is read this often: a refusal rests the Account for ten minutes or more, and tells nothing afterwards. */
 const LOOK_MS = 5 * 60_000
 
-/** The last good view, and why the last read failed. */
+/** The last good view, with what runs by a later short read, and why the last read of each kind failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
-  let good: { view: View; began: number } | undefined
+  /** `turn` numbers the reads as they begin: of two, the one that began later says what runs. */
+  let turn = 0
+  let good: { view: View; began: number; turn: number } | undefined
+  let runs: { rows: Rows; at: string; turn: number } | undefined
+  let runsFailed: { why: string; turn: number } | undefined
+  /** `good` with `runs` laid over it. */
+  let shown: View | undefined
+  /** The read that said last what runs, or the last short one that began. */
+  let looked = { at: -Infinity, turn: 0 }
+  let looking: Promise<void> | undefined
   let error: string | undefined
   let began: number | undefined
   /** When the last read that ended failed; nothing after a good one. */
@@ -75,14 +87,22 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let reading: Promise<void> | undefined
   /** The logins stored so far. */
   let writes = 0
+  const join = () => {
+    if (runs && runs.turn < good!.turn) runs = undefined
+    if (runsFailed && runsFailed.turn < good!.turn) runsFailed = undefined
+    shown = runs ? lay(good!.view, runs.rows) : good!.view
+  }
   const begin = () => {
     const at = (began = now())
     const after = writes
+    const mine = ++turn
     reading = (async () => read(open(), readMs, names))()
       .then(
         (view) => {
-          good = { view, began: after === writes ? at : -Infinity }
+          good = { view, began: after === writes ? at : -Infinity, turn: mine }
           error = failedAt = undefined
+          if (looked.turn < mine) looked = { at, turn: mine }
+          join()
         },
         (failure: Error) => {
           error = failure.message
@@ -93,18 +113,54 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
         reading = undefined
       })
   }
+  /** Reads what runs alone, for the view that is there. */
+  const look = () => {
+    const at = now()
+    const mine = ++turn
+    looked = { at, turn: mine }
+    looking = (async () => readRuns(open(), good!.view, readMs))()
+      .then(
+        (rows) => {
+          runs = { rows, at: new Date(at).toISOString(), turn: mine }
+          runsFailed = undefined
+        },
+        (failure: Error) => {
+          runsFailed = { why: failure.message, turn: mine }
+        },
+      )
+      .then(join)
+      .finally(() => {
+        looking = undefined
+      })
+  }
   /**
    * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
-   * A read that began before a write does not show it, so the next ask begins another.
+   * A read that began before a write does not show it, so the next ask begins another. Where no whole read is due, and for
+   * an ask of `runs`, which begins none while there is a view, what runs is read by itself when that is due, and waited for.
    */
-  const view = async (asked?: 'refresh' | 'open'): Promise<Partial<View> & { error?: string; reading?: true }> => {
+  const view = async (
+    asked?: 'refresh' | 'open' | 'runs',
+  ): Promise<Partial<View> & { runsAt?: string | undefined; runsFailed?: string; error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
-    const wanted = asked === 'refresh' || !good || ((asked === 'open' || past(good.began, STALE_MS)) && (failedAt === undefined || past(failedAt, RETRY_MS)))
-    if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) begin()
+    const old = !good || past(good.began, STALE_MS)
+    const due = asked === 'open' || (asked !== 'runs' && old)
+    const wanted = asked === 'refresh' || !good || (due && (failedAt === undefined || past(failedAt, RETRY_MS)))
+    const begins = !reading && wanted && (began === undefined || past(began, FLOOR_MS))
+    if (begins) begin()
     if (!good) await reading
-    return { ...good?.view, ...(error === undefined ? {} : { error }), ...(good && reading ? { reading: true as const } : {}) }
+    else if (!begins) {
+      if (!looking && (asked === 'runs' || !old) && past(looked.at, RUNS_MS)) look()
+      await looking
+    }
+    return {
+      ...shown,
+      ...(shown && { runsAt: runs?.at ?? shown.at }),
+      ...(runsFailed && { runsFailed: runsFailed.why }),
+      ...(error === undefined ? {} : { error }),
+      ...(good && reading ? { reading: true as const } : {}),
+    }
   }
   const details = new Map<string, ReturnType<typeof readWorks>>()
   /**
@@ -117,16 +173,16 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     if ([...params.keys()].some((key) => !['works', 'project', 'item'].includes(key)) || !named.size || named.size > WORKS) return
     if (!good) await view()
     // Without a view it is not known whether the task is listed.
-    if (!good) return { failed: error ?? 'System was not read' }
-    const task = good.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    if (!shown) return { failed: error ?? 'System was not read' }
+    const task = shown.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
     if (!task) return
     const asked = (task.works ?? []).filter(({ id }) => named.has(id))
     const key = asked.map(({ id }) => id).join()
-    let shown = details.get(key)
-    if (!shown && asked.length)
-      details.set(key, (shown = readWorks(open(), asked, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
+    let works = details.get(key)
+    if (!works && asked.length)
+      details.set(key, (works = readWorks(open(), asked, shown.worksNext, readMs, shown.unconfirmed).finally(() => details.delete(key))))
     try {
-      return { works: (await shown) ?? [] }
+      return { works: (await works) ?? [] }
     } catch (failure) {
       return { failed: (failure as Error).message }
     }
@@ -296,7 +352,7 @@ export function createUi(options: Options): Server {
     if (file) return send(200, ...file())
     if (path === '/view.json') {
       const params = new URLSearchParams(query)
-      const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
+      const { error, reading, runsAt, ...answer } = await view((['refresh', 'open', 'runs'] as const).find((one) => params.has(one)))
       const signed = logins ? { ...logins.shown(answer), logins: token } : answer
       const labelled = options.names === undefined ? signed : await relabelled(signed, options.names)
       const scheduled = options.schedules
@@ -307,12 +363,14 @@ export function createUi(options: Options): Server {
             operations: readOperations(options.schedules.home),
           }
         : labelled
-      // A page that holds this very view is told only what is beside it.
+      // A page that holds this very view is told only what is beside it, when what runs was read too where that was later.
       const tag = answer.at && createHash('sha256').update(JSON.stringify(scheduled)).digest('base64url').slice(0, 16)
+      const held = tag && params.get('have') === tag
       return json([
         200,
         {
-          ...(tag && params.get('have') === tag ? {} : scheduled),
+          ...(held ? {} : scheduled),
+          ...(held && runsAt === answer.at ? {} : { runsAt }),
           tag,
           error,
           reading,
