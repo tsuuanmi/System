@@ -796,22 +796,43 @@ function ownOf(shown: Shown): string {
     .join('\n')
 }
 
+/** Of each address a push goes to, the commits that `heldCommits` names. */
+async function heldByDestination({ admitted }: WorkState): Promise<string[][]> {
+  const repository = admitted.repository!
+  try {
+    const urls = (await git(repository, ['remote', 'get-url', '--push', '--all', admitted.destination!.remote])).split('\n').filter(Boolean)
+    const held: string[][] = []
+    for (const url of urls) held.push(await heldCommits(repository, url))
+    return held
+  } catch {
+    throw new Error('which commits the destination holds could not be read; publication refused')
+  }
+}
+
+/** What `rev-list` and a log read from their input: the commits behind `head` that are not behind a held one. */
+const beyond = (head: string, held: string[]) => [head, ...held.map((commit) => `^${commit}`)].join('\n') + '\n'
+
+/** Why the first push of a Work would send commits that are not its own, or undefined: its base must be held at each address. */
+async function unpushedBase({ view, admitted }: WorkState, held: string[][]): Promise<string | undefined> {
+  const { remote } = admitted.destination!
+  for (const commits of held) {
+    const input = beyond(view.base!.commit, commits)
+    const lacking = (await git(admitted.repository!, ['rev-list', '--topo-order', '--reverse', '--stdin'], asPushed, { input })).split('\n').filter(Boolean)
+    if (lacking.length)
+      return `the base of Work ${view.id} holds ${lacking.length} commit${lacking.length === 1 ? '' : 's'} that ${remote} lacks on its branches and tags, the first of them ${lacking[0]}; nothing was pushed: push what may leave this machine to a branch of ${remote}, then run \`system work publish --work ${view.id}\``
+  }
+  return undefined
+}
+
 /**
  * Read what the push sends: each commit that the destination does not hold, every added line as text, including binary
  * files, the name of every added file, and the whole commit object with its author, committer and message. Each answer of
  * git must show every commit of the range. Failures never echo git's output.
  */
-async function inspectCandidate(work: WorkState, guard: (text: string, location: string) => void): Promise<void> {
+async function inspectCandidate(work: WorkState, held: string[][], guard: (text: string, location: string) => void): Promise<void> {
   const repository = work.admitted.repository!
-  const head = work.view.candidate!.commit
-  const ranges: string[] = []
-  try {
-    const urls = (await git(repository, ['remote', 'get-url', '--push', '--all', work.admitted.destination!.remote])).split('\n').filter(Boolean)
-    for (const url of urls) ranges.push([head, ...(await heldCommits(repository, url)).map((commit) => `^${commit}`)].join('\n') + '\n')
-  } catch {
-    throw new Error('which commits the destination holds could not be read; publication refused')
-  }
-  for (const input of ranges) {
+  for (const commits of held) {
+    const input = beyond(work.view.candidate!.commit, commits)
     const unreadable = new Error('the candidate diff or commit messages could not be read; publication refused')
     const read = (args: string[], sent = input) =>
       git(repository, args, asPushed, { input: sent, maxBytes: LOOK_MIB * 1024 * 1024 }).catch((error: unknown) => {
@@ -879,7 +900,14 @@ export async function publishCandidate(
   let opened: Pick<PullRequest, 'number' | 'url'> | undefined
   try {
     pr = await findPullRequest(repository, branch, destination.base)
-    await inspectCandidate(work, guard)
+    const held = await heldByDestination(work)
+    // With a pull request there is no first push: a repair's base was read from its branch, and the lease below holds the push to it.
+    const unpushed = into || pr ? undefined : await unpushedBase(work, held)
+    await inspectCandidate(work, held, guard).catch((error: unknown) => {
+      // Both are told: who pushes the commits by hand must know of a login value in them.
+      throw unpushed === undefined ? error : new Error(`${unpushed}; besides, ${message(error)}`)
+    })
+    if (unpushed !== undefined) throw new Error(unpushed)
     guard(title, 'the title')
     // The whole, though a long one is cut before it is posted: a cut could leave a part of a login value.
     guard(body, "the Task or Worker's statement")

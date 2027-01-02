@@ -26,7 +26,7 @@ A merge, a release or a standing rule that was asked with `todo_ask` is answered
 1. **Read the diff** of `candidate` against each criterion, and open the evidence. For a text, open the sources that carry the decision: no check judges whether they support the claim.
 2. **Read the review.** Ask for one only for a head without [those it needs](../../packages/gate/docs/conditions.md#the-review), as after a repair or a commit by hand.
 3. **Leave the whole Check to the Host and CI**; without CI, run it on the join.
-4. **Repair the Work that owns the pull request**, once for the findings of all reviews of the head: a `development` Task with `repairs: <original work id>` and the same `repository`, without `ref` or `branch`. Without a pull request, submit a new Task with this `ref`: the branch; if the Check failed, `candidate.commit`; if only the Attempt kept a change, its `change.commit`; else the original `base.commit`.
+4. **Repair the Work that owns the pull request**, once for the findings of all reviews of the head: a `development` Task with `repairs: <original work id>` and the same `repository`, without `ref` or `branch`. Without a pull request, submit a new Task with this `ref`: the branch; if the Check failed, `candidate.commit`; if only the Attempt kept a change, its `change.commit`; else the original `base.commit`. Push such a commit to a branch of the remote first when it [was never pushed](../../packages/work/docs/publish.md#what-refuses-it).
 
 A fault older than the change and not made worse by it is work of its own; when reviews differ on that, it is an important finding.
 
