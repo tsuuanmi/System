@@ -66,7 +66,7 @@ const get = (address: string) => fetch(address, { headers: { 'Tailscale-User-Log
 const at = (port: number) => `http://127.0.0.1:${port}/`
 const check = (env: NodeJS.ProcessEnv) => spawnSync(process.execPath, [launcher, 'check'], { env, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 
-const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
+const STAND_IN = resolve(import.meta.dirname, '..', '..', 'beside', 'tests', 'support', 'tailscale.ts')
 
 /**
  * The setting `serve` with the stand-in for `tailscale`, and the starts of it. The command is a wrapper that does not

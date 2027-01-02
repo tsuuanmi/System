@@ -9,7 +9,7 @@ import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '
 import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
-import type { Beside } from '@system/ui/beside'
+import type { Beside } from '@system/beside'
 import type { Worker } from '@system/work'
 import { machinesConfig } from './machines.ts'
 

@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./beside": "./src/beside.ts",
     "./row": "./src/row.ts"
   },
   "dependencies": {
     "@system/api": "workspace:*",
+    "@system/beside": "workspace:*",
     "@system/research": "workspace:*",
     "@system/schedule": "workspace:*",
     "@system/website": "workspace:*",

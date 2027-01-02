@@ -1,14 +1,14 @@
 /**
  * The `ui` row: runs the dashboard of the same release beside the Host, as a process of its own, so that the page never
  * holds the Host's thread. It starts only when the Host serves, and is kept running, and with `serve` given its address,
- * as `beside.ts` says: the page's port then answers only under a path that only the page and the command are given. The
- * page is a client like any other: it reaches the Host by its socket.
+ * as the package `beside` says: the page's port then answers only under a path that only the page and the command are
+ * given. The page is a client like any other: it reaches the Host by its socket.
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
-import { isPort, isSettings, provideBeside, serveConfig, type Beside, type Context, type Kept, type Serve } from './beside.ts'
+import { isPort, isSettings, provideBeside, serveConfig, type Beside, type Context, type Kept, type Serve } from '@system/beside'
 
 export const name = 'ui'
 

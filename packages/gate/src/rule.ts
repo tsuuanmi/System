@@ -62,7 +62,7 @@ const FILES: [string, RegExp][] = [
   [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/],
   [
     RULE,
-    /^(?:packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/api\/src\/evidence\.ts$|packages\/beside\/bin\/guard\.ts$|packages\/ui\/src\/peer\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
   ['what its reviewer is told', INSTRUCTS],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
@@ -77,10 +77,10 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/architecture/authority.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
-  // What ends the address of the page with the Host.
-  [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
+  // What ends the address of a process beside the Host with the Host.
+  [RULE, 'packages/beside/src/index.ts', ['GUARD']],
   // Which file is the code of that guard for another package.
-  [RULE, 'packages/ui/package.json', ['exports']],
+  [RULE, 'packages/beside/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.
   [
     RULE,

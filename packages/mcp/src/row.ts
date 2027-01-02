@@ -1,13 +1,13 @@
 /**
  * The `mcp` row: runs `bin/http.ts`, the MCP server of the devices the settings name, as a process beside the Host, and
- * gives it its address with `tailscale serve`, both kept as `ui/beside` says. The config is all the process knows of a
- * device, so a changed row ends it and starts another. It loads no code of the MCP SDK into the Host.
+ * gives it its address with `tailscale serve`, both kept as the package `beside` says. The config is all the process
+ * knows of a device, so a changed row ends it and starts another. It loads no code of the MCP SDK into the Host.
  */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { machineName, projectName } from '@system/api'
 import { hostHome } from '@system/api/socket'
-import { isSettings, provideBeside, serveConfig, type Context, type Kept, type Serve } from '@system/ui/beside'
+import { isSettings, provideBeside, serveConfig, type Context, type Kept, type Serve } from '@system/beside'
 
 export const name = 'mcp'
 

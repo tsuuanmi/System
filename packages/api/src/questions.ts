@@ -1,4 +1,4 @@
-/** The one rule of which files of a Schedule's directory are Questions, and of the Topic that the name of one gives. */
+/** Which files of a Schedule's directory a Firing takes for Questions, and the Topic that the name of one gives. The dashboard has a copy of the second rule. */
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 

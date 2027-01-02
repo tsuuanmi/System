@@ -1,32 +1,13 @@
 /** The `ui` row on its own: what the disposal of the row does, the command of `serve`, and what a Host does not show. */
 import assert from 'node:assert/strict'
-import { ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { ChildProcess, execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { lives } from '../../host/tests/support/wait.ts'
-import { keepBeside, type Kept } from '../src/beside.ts'
+import { clock, LOGIN, site as makeSite, sleep, until } from '../../beside/tests/support/site.ts'
 import { apply, rowConfig, type Dashboard } from '../src/row.ts'
-
-const STAND_IN = join(import.meta.dirname, 'support', 'tailscale.ts')
-const LOGIN = 'a@example.com'
-// Kept from before a test puts its own timers in place.
-const timer = setTimeout
-const sleep = (ms: number) => new Promise((done) => timer(done, ms))
-
-/** What the row of the test that runs has said, for the error of a wait. */
-let heard = () => ''
-
-/** The limit ends only a test that hangs: on a machine under load each start of a process can take seconds. */
-async function until<T>(what: string, ready: () => T, ms = 60_000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
-    const value = ready()
-    if (value) return value
-  }
-  throw new Error(`not in ${ms} ms: ${what}; the row said: ${heard()}`)
-}
 
 const listen = (port = 0) =>
   new Promise<Server>((done) => {
@@ -39,25 +20,6 @@ async function freePort(): Promise<number> {
   const port = portOf(server)
   await close(server)
   return port
-}
-
-/**
- * Mocked timers. A tick passes by a timer that is not set yet, and how soon the row sets one depends on the load of the
- * machine, so `pause` waits until it has set a 10 s pause since the last tick, and only then ticks.
- */
-function clock(t: TestContext) {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const set = t.mock.method(globalThis, 'setTimeout')
-  const pauses = () => set.mock.calls.filter((call) => call.arguments[1] === 10_000).length
-  let ticked = 0
-  return {
-    tick: (ms: number) => t.mock.timers.tick(ms),
-    async pause() {
-      await until('the pause is set', () => pauses() > ticked)
-      ticked = pauses()
-      t.mock.timers.tick(10_000)
-    },
-  }
 }
 
 /** Waits until what a process had written by now is read: a whole turn of the loop, its poll for input included. */
@@ -88,75 +50,20 @@ function starting(t: TestContext) {
   return { pages: () => seen.filter(({ args }) => args[1]!.endsWith('ui.ts')) }
 }
 
-interface Start {
-  pid: number
-  args: string[]
-  env: string[]
-  listens: boolean
-}
-
 /** A home of its own, what the row says, and the rows mounted, all of them disposed at the end of the test. */
 function site(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), 'system-ui-r-'))
-  const before = process.env.SYSTEM_HOME
-  process.env.SYSTEM_HOME = home
-  let said = ''
-  const write = t.mock.method(process.stderr, 'write', (text: string) => ((said += text), true))
-  heard = () => said
-  const disposals: (() => Promise<void>)[] = []
-  const record = join(home, 'starts')
-  const starts = (): Start[] =>
-    existsSync(record)
-      ? readFileSync(record, 'utf8')
-          .split('\n')
-          .slice(0, -1)
-          .map((line) => JSON.parse(line) as Start)
-      : []
-  const pages = () =>
-    [...said.matchAll(/^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\/, process (\d+)$/gm)].map(([, port, pid]) => ({
-      port: Number(port),
-      pid: Number(pid),
-    }))
-  t.after(async () => {
-    await Promise.all(disposals.map((dispose) => dispose()))
-    // A row that is disposed does not wait for its command, which until its end can still be said to serve: to the next test.
-    await until('each process has ended', () => !process.getActiveResourcesInfo().includes('ProcessWrap'), 10_000).catch(() => {})
-    write.mock.restore()
-    // A test that failed leaves no stand-in behind.
-    for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
-    if (before === undefined) delete process.env.SYSTEM_HOME
-    else process.env.SYSTEM_HOME = before
-    rmSync(home, { recursive: true, force: true })
-  })
+  const here = makeSite(t)
   const mount = (config: object) => {
     let service!: Dashboard
     let dispose!: () => Promise<void>
     apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, config)
-    disposals.push(dispose)
+    here.disposals.push(dispose)
     service.start()
     return dispose
   }
-  /**
-   * Keeps a stand-in page that runs `script`, in which `runs()` prints its address, and `fault(text)` writes to its error
-   * output and then adds its start to `starts`. It stays until it is ended.
-   */
-  const stand = (script: string, more: Partial<Kept> = {}) => {
-    const begin = `
-      const [record, path] = process.argv.slice(1)
-      const runs = () => process.stdout.write('ui: http://127.0.0.1:1/\\n')
-      const fault = (text) => process.stderr.write(text, () =>
-        require('node:fs').appendFileSync(record, JSON.stringify({ pid: process.pid, args: [path] }) + '\\n'))
-      setInterval(() => {}, 60_000)
-    `
-    const start = (path: string) => spawn(process.execPath, ['-e', begin + script, record, path], { stdio: ['ignore', 'pipe', 'pipe'] })
-    const dispose = keepBeside({ row: 'ui', what: 'page', start, ...more })
-    disposals.push(dispose)
-    return dispose
-  }
-  const serve = (mode: string) => ({ https: 8443, command: [process.execPath, STAND_IN, record, mode] })
   /** The target that the start `n` of the command was given: where its page is asked. */
-  const target = async (n: number) => (await until('the command runs', () => starts()[n])).args.at(-1)!
-  return { home, mount, stand, serve, starts, target, pages, said: () => said, count: (line: RegExp) => said.match(new RegExp(line, 'gm'))?.length ?? 0 }
+  const target = async (n: number) => (await until('the command runs', () => here.starts()[n])).args.at(-1)!
+  return { ...here, mount, target }
 }
 
 test('a row that is mounted starts nothing until it is told to, and one that is told twice has one page', async (t) => {
@@ -429,98 +336,6 @@ test('a target that the command of serve prints in pieces or only in part reache
     await read()
     if (stays) tick(2_000)
     await holds(n + 1, line)
-    await dispose()
-  }
-})
-
-test('a line of the running page that begins with the name of the row is in the log when the page writes it, and no other line is', {
-  timeout: 300_000,
-}, async (t) => {
-  const { stand, starts, pages, said, count } = site(t)
-  const dispose = stand(`
-    runs()
-    fault('a line of a library\\nuid: 7\\n at ui: here\\nui: TypeError in /view.json\\n')
-  `)
-  await until('the line is in the log', () => said().includes('ui: TypeError in /view.json\n'))
-  assert.equal(lives(pages()[0]!.pid), true)
-  assert.equal(said().trimEnd().split('\n').length, 2, said())
-  await dispose()
-  assert.equal(said().trimEnd().split('\n').length, 2, said())
-
-  // A line from before the address waits for it, and one that keeps coming does not take the place of another.
-  stand(`fault('ui: RangeError in /\\n'.repeat(30) + 'ui: URIError in /\\n'); setTimeout(runs, 500)`)
-  await until('the early lines are in the log', () => said().includes('ui: URIError in /\n'))
-  assert.match(said(), /process \d+\nui: RangeError in \/\nui: URIError in \/\n$/)
-
-  // One that ends without its address is told by its end alone.
-  stand(`fault('ui: the port is taken\\n'); process.exitCode = 1; setTimeout(() => process.exit(), 500)`)
-  await until('the end is said', () => count(/^ui: the page does not run.*: status 1 ui: the port is taken$/) === 1)
-  assert.equal(count(/^ui: the port is taken$/), 0, said())
-  assert.equal(starts().length, 3)
-})
-
-test('a line of the running page is logged without the login, an email or the path, also one that comes in pieces or is cut', {
-  timeout: 300_000,
-}, async (t) => {
-  const { stand, serve, said, count } = site(t)
-  // The first piece ends within the login.
-  stand(
-    `
-    runs()
-    process.stderr.write('ui: Error for a@exa')
-    setTimeout(() => fault('mple.com of b@example.com at /' + path + '/view.json, ' + path.slice(9) + '\\n'), 500)
-  `,
-    { login: LOGIN, serve: serve('stay') },
-  )
-  await until('the line is in the log', () => count(/^ui: Error for <login> of <email> at \/<path>\/view\.json, <path>$/) === 1)
-
-  // A login that is no email. The first 2000 characters, which are read, end within it.
-  stand(`runs(); fault('ui: ' + (path + ' ').repeat(60) + 'invent operator-name ' + 'x'.repeat(100_000) + '\\n')`, {
-    login: 'operator-name',
-    serve: serve('stay'),
-  })
-  await until('the long line is in the log', () => said().includes(`ui: ${'<path> '.repeat(60)}invent …\n`))
-  // Without `serve` there is no path, and 500 characters are said.
-  stand(`runs(); fault('ui: ' + 'long '.repeat(200) + '\\n')`, { login: LOGIN })
-  await until('the line is cut', () => said().includes(`ui: ${'long '.repeat(100)} …\n`))
-  assert.doesNotMatch(said(), /example\.com|operator/)
-})
-
-test('a line that keeps coming is logged once in five minutes, also across starts of the page, and at most 20 lines are', { timeout: 300_000 }, async (t) => {
-  const { pause } = clock(t)
-  let now = 1_000_000
-  t.mock.method(performance, 'now', () => now)
-  const { stand, starts, pages, count } = site(t)
-  const FAULT = /^ui: TypeError in \/$/
-  /** Ends the start `n` of a page once it wrote everything; its end is said after all of it was read. */
-  const end = async (n: number, runs: number) => {
-    await until('the page runs', () => pages()[n])
-    await until('the page wrote it', () => starts()[n])
-    const before = count(/^ui: the page does not run/)
-    process.kill(pages()[n]!.pid, 'SIGKILL')
-    await until('its end is said', () => count(/^ui: the page does not run/) === before + 1)
-    assert.equal(count(FAULT), runs)
-  }
-  const dispose = stand(`runs(); fault('ui: TypeError in /\\n'.repeat(1000))`)
-  await end(0, 1)
-  now += 5 * 60_000 - 1
-  await pause()
-  await end(1, 1)
-  now += 1
-  await pause()
-  await end(2, 2)
-  await dispose()
-
-  // The first of them again is none more.
-  for (const [n, lines, more] of [
-    [3, 20, 0],
-    [4, 1000, 1],
-  ] as const) {
-    const before = count(/^ui: fault \d+$/)
-    const dispose = stand(`runs(); fault(Array.from({ length: ${lines} }, (_, n) => 'ui: fault ' + n + '\\n').join('') + 'ui: fault 0\\n')`)
-    await end(n, 2)
-    assert.equal(count(/^ui: fault \d+$/) - before, 20)
-    assert.equal(count(/^ui: the page says more, which is not logged for up to 5 minutes$/), more)
     await dispose()
   }
 })
