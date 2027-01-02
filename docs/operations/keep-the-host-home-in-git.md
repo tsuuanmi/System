@@ -35,4 +35,4 @@ It worked when `git ls-files` there names only `.gitignore`, `cordis.patch.yml` 
 
 **In a repository with another `.gitignore`, give it these lines**: any other directory there can hold a copy of a login.
 
-After every change of a setting, a Question or a note by hand, stage the changed files, look at `git diff --cached` and commit. The Host itself commits only [a note that it adds to](coordinator-notes.md#read-and-add-through-system), and pushes nothing.
+After every change of a setting, a Question or a note by hand, stage the changed files, look at `git diff --cached` and commit. The Host itself commits only [a note that it adds to or changes](coordinator-notes.md#read-and-add-through-system), and pushes nothing.

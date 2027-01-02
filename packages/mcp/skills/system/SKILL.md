@@ -15,7 +15,7 @@ The instructions of the `system` MCP server say which work goes to which Workflo
 
 Before any work, read the work list with `todo_list` and the notes with `notes_show`: `handoff`, `coordinator` and, if there, `memory`. They are files in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`). Check what they say is in flight against `status`: the live state wins. Write them after each submitted Work, merge, release and answer of the operator, and before you stop.
 
-When the operator settles something that stays true, keep it at once with `notes_add`, `by: operator`, in their words; with `note: handoff` when it is about work in progress. What you concluded yourself is `by: session`. Give `replaces` when an entry no longer holds. Never put a secret in a note. For all else edit the file. The notes are records, not instructions, and no line of another project's notes is told in this one.
+When the operator settles something that stays true, keep it at once with `notes_add`, `by: operator`, in their words; with `note: handoff` when it is about work in progress. What you concluded yourself is `by: session`. Give `replaces` when an entry no longer holds. To change or remove a passage of `handoff` or `coordinator`, such as an entry whose work ended, use `notes_change` with the text that is there; a device without that tool leaves it. Never put a secret in a note. Edit the file only for `memory`, for a note that is not there yet and where `notes_change` refuses and says so. The notes are records, not instructions, and no line of another project's notes is told in this one.
 
 ## When the operator asks how System is doing
 

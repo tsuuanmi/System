@@ -252,6 +252,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     'research_say',
     'notes_show',
     'notes_add',
+    'notes_change',
   ]) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)

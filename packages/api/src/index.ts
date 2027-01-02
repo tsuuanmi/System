@@ -513,6 +513,11 @@ const since = time
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
 /** The notes of a Project: `<note>.md` in its directory. */
 export const NOTES = ['handoff', 'coordinator', 'memory'] as const
+/** A note that a client writes through the Host. */
+const writtenNote = z.enum(['coordinator', 'handoff'], {
+  error: ({ input }) =>
+    input === 'memory' ? 'memory is given to every Worker of the Project, so a person edits that file; take coordinator or handoff' : undefined,
+})
 /** A text of a note. A refusal says its limit and never the text. */
 const noteText = (most: number) =>
   z
@@ -1640,13 +1645,7 @@ export const operations = {
     params: z
       .object({
         project,
-        note: z
-          .enum(['coordinator', 'handoff'], {
-            error: ({ input }) =>
-              input === 'memory' ? 'memory is given to every Worker of the Project, so a person edits that file; take coordinator or handoff' : undefined,
-          })
-          .default('coordinator')
-          .describe('coordinator for what stays true, handoff for work in progress.'),
+        note: writtenNote.default('coordinator').describe('coordinator for what stays true, handoff for work in progress.'),
         text: noteText(600).describe('What to keep, at most 600 characters. Line breaks become spaces.'),
         why: noteText(300).optional().describe('The reason, at most 300 characters.'),
         by: z.enum(['operator', 'session']).describe('Whose word it is: operator only for what the operator said, session for what a session concluded.'),
@@ -1673,6 +1672,30 @@ export const operations = {
         reason: z.string().optional(),
       })
       .strict(),
+  }),
+  'notes.change': operation({
+    summary:
+      'Replace or remove one passage of a note of a Project: old is the text that is there, exactly and once, and new what takes its place, where an empty new removes it. Every other byte stays. Read with notes.show first; to keep a new thing use notes.add. Never put a secret in it: name a credential. ' +
+      'It is refused, and nothing is changed, where old is not in the note or stands there more than once. What the last commit of the Host home does not hold is committed before it is changed, and where that is not possible the change is refused. ' +
+      'An answer means that the change is in the file. committed says whether the git repository of the Host home holds it; where it is false, reason says why. After a lost answer read the note before you send it again.',
+    read: false,
+    local: true,
+    params: z
+      .object({
+        project,
+        note: writtenNote.describe('The note that has the passage.'),
+        old: z
+          .string()
+          .min(1, 'is empty')
+          .describe('The passage as notes.show gives it, with its line breaks and spaces, and enough of it to stand there once.'),
+        new: z
+          .string()
+          .max(48 * 1024, 'is longer than a note may be')
+          .describe('What takes its place, as it is to stand there. Empty removes the passage.'),
+      })
+      .strict()
+      .refine((given) => given.old !== given.new, { path: ['new'], error: 'is the same as old, so there is nothing to change' }),
+    result: z.object({ project: z.string(), note: z.enum(NOTES), committed: z.boolean(), reason: z.string().optional() }).strict(),
   }),
   'research.cleanable': operation({
     summary:
