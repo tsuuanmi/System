@@ -265,18 +265,19 @@ async function moving(t: TestContext) {
 }
 const NEW = 'w-00000000000000aa'
 
-test('an ask a minute after what runs was read reads it from work.list alone, and the view has what runs now over the last whole read; one that fails leaves the view as it was and says so', async (t) => {
+test('an ask that comes a minute after what runs was read, or up to 15 seconds early, reads it from work.list alone, and the view has what runs now over the last whole read; one that fails leaves the view as it was and says so', async (t) => {
   const { now, row, clock, port, names, runs } = await moving(t)
   const whole = await viewOf(port)
   assert.deepEqual([whole.at, whole.runsAt], ['2026-01-15T09:00:00.000Z', '2026-01-15T09:00:00.000Z'])
   names()
   const checking = { step: 'check', check: true, since: '2026-01-15T09:00:30.000Z' }
   now.rows = [row(NEW, { title: 'New', admittedAt: '2026-01-15T09:00:10.000Z', runs: checking }), row(RUNNING, { status: 'succeeded' })]
-  clock.at += 59_999
-  assert.deepEqual([await viewOf(port), names()], [whole, []], 'within the minute')
-  clock.at += 1
-  // Asks at one time share the read.
-  const [view] = await Promise.all([viewOf(port), viewOf(port)])
+  clock.at += 44_999
+  assert.deepEqual([await viewOf(port), names()], [whole, []], 'sooner')
+  clock.at += 15_001
+  // Asks at one time share the read, and each waits for it.
+  const [view, same] = await Promise.all([viewOf(port), viewOf(port)])
+  assert.deepEqual(same, view)
   // None of these asks the git host, as status, todo.list and work.show do.
   assert.deepEqual(names(), ['work.list'])
   assert.deepEqual(runs(view), [[NEW, 'check', checking.since]])
@@ -292,21 +293,23 @@ test('an ask a minute after what runs was read reads it from work.list alone, an
   // Its task can be opened, as each that the view lists.
   assert.equal(JSON.parse((await ask(port, `/item.json?project=shop&item=${NEW}&works=${NEW}`)).body).works[0].id, NEW)
   // The page that holds this view is told only when what runs was read.
-  clock.at += 60_000
-  assert.deepEqual(await viewOf(port, `?runs&have=${view.tag}`), { tag: view.tag, runsAt: '2026-01-15T09:02:00.000Z' })
+  // The ask of a page whose clock is a minute can come a little early.
+  clock.at += 45_000
+  assert.deepEqual(await viewOf(port, `?runs&have=${view.tag}`), { tag: view.tag, runsAt: '2026-01-15T09:01:45.000Z' })
+  clock.at += 15_000
 
   now.fails = 'the ledger is away'
   clock.at += 60_000
   names()
   const { tag: _, ...failed } = await viewOf(port)
   const { tag: __, ...before } = view
-  assert.deepEqual(failed, { ...before, runsAt: '2026-01-15T09:02:00.000Z', runsFailed: 'the ledger is away' })
-  clock.at += 59_999
+  assert.deepEqual(failed, { ...before, runsAt: '2026-01-15T09:01:45.000Z', runsFailed: 'the ledger is away' })
+  clock.at += 44_999
   await viewOf(port)
-  assert.deepEqual(names(), ['work.list'], 'one that failed is made again after a minute')
+  assert.deepEqual(names(), ['work.list'], 'one that failed is not made again at once')
   now.fails = ''
   now.rows = [row(NEW, { status: 'failed' })]
-  clock.at += 1
+  clock.at += 15_001
   names()
   const mended = await viewOf(port)
   assert.deepEqual([runs(mended), mended.runsFailed, mended.runsAt], [[[RUNNING, 'implement', undefined]], undefined, '2026-01-15T09:04:00.000Z'])
@@ -319,7 +322,7 @@ test('an ask a minute after what runs was read reads it from work.list alone, an
   assert.deepEqual([names().slice(0, 3), next.runsAt === next.at, next.runsFailed], [['work.list', 'work.list', 'status'], true, undefined])
 })
 
-test('what runs is read on to each Work that ran, and to the last Work where the whole read left some out; a page that fails fails it', async () => {
+test('what runs is read on to each Work that ran and no further, also where the whole read left out some, which are newer; a page that fails fails it', async () => {
   const pages: Record<string, object> = {
     first: { works: [{ id: ID(3), status: 'running', admittedAt: AT }], next: 'second' },
     second: { works: [{ id: RUNNING, status: 'succeeded', admittedAt: AT }], next: 'third' },
@@ -333,10 +336,9 @@ test('what runs is read on to each Work that ran, and to the last Work where the
   const last = (omitted: number) => view({ ...whole, status: { result: status((answer) => (answer.running.omitted = omitted)) } })
   const failed = { failed: 'not asked' }
   const whole = { host: failed, workers: failed, research: failed, works: failed, shown: [] }
-  assert.deepEqual([...(await readRuns(session(), last(0))).keys()], [ID(3), RUNNING])
-  assert.deepEqual([...(await readRuns(session(), last(1))).keys()], [ID(3), RUNNING, ID(2)])
-  delete pages.third
-  await assert.rejects(readRuns(session('third'), last(1)), { message: 'third is gone' })
+  for (const omitted of [0, 1]) assert.deepEqual([...(await readRuns(session(), last(omitted))).keys()], [ID(3), RUNNING])
+  delete pages.second
+  await assert.rejects(readRuns(session('second'), last(0)), { message: 'second is gone' })
   await assert.rejects(readRuns({ ...session(), ask: () => new Promise(() => {}) }, last(0), 20), { message: 'the read took over 0.02 s' })
   assert.equal(closed, 4, 'its route is closed')
 })

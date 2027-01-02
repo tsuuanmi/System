@@ -172,9 +172,9 @@ load(false, false, 'open')
 setInterval(() => {
   if (document.visibilityState === 'visible') anew()
 }, 3e5)
-// What runs is asked for each minute between these, where no other answer is on its way.
+// What runs is asked for each minute between these, where no other answer is on its way. A turn that nobody sees can come a little early after a late one.
 setInterval(() => {
-  if (document.visibilityState !== 'visible') missed = clock() - askedAt >= 6e4
+  if (document.visibilityState !== 'visible') missed = clock() - askedAt >= 45e3
   else if (!inflight && !timer) load(false, true, 'runs')
 }, 6e4)
 

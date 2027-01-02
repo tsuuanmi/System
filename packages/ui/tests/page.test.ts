@@ -5700,23 +5700,26 @@ test('each minute a page that is seen asks for what runs, which begins no whole 
   // What began is drawn, and the dialog, the focus and the place in the page stay.
   Object.assign(shown, { tag: 'two' }, lay(made() as never, new Map([[SECOND, { ...workList().works[0]!, title: 'Began now', runs: {} }]])))
   at.scrolled(70)
-  at.focus({ tagName: 'A', id: 'task-shop/csv', dataset: {}, closest: () => null })
+  at.focus({ tagName: 'A', id: '', getAttribute: () => '#goals?topics', dataset: {}, closest: () => null })
   const focused: string[] = []
   at.byId('view').querySelector = (selector: string) => (selector === 'h1' ? null : ({ focus: () => focused.push(selector) } as never))
   assert.deepEqual(await asks(minute!), [ask])
-  assert.match(at.byId('view').innerHTML, /Began now/)
+  // Nothing of it runs yet.
+  assert.match(text(at.byId('view').innerHTML), /Began now Waiting, /)
+  assert.deepEqual(focused, ['a:not([id])[href="#goals?topics"]'])
   assert.deepEqual([at.dialog().open, at.dialog().innerHTML, at.scrolledTo()], [true, 'as typed', 70])
   // Both clocks at once are one ask, the one of the whole view.
   assert.deepEqual(await asks(() => (whole!(), minute!())), ['view.json?have=two'])
 
   at.passTo('2026-01-15T09:00:50.000Z')
   await asks(minute!)
-  at.passTo('2026-01-15T09:01:49.000Z')
+  at.passTo('2026-01-15T09:01:34.000Z')
   at.seen(false)
   assert.deepEqual(await asks(minute!), [], 'nobody sees it')
   assert.deepEqual(await asks(() => at.seen(true)), [], 'seen again within the minute')
   at.seen(false)
-  at.passTo('2026-01-15T09:01:50.000Z')
+  // The clock can be a little early after a turn that was late.
+  at.passTo('2026-01-15T09:01:49.000Z')
   await asks(minute!)
   assert.deepEqual(await asks(() => at.seen(true)), ['view.json?runs&have=two'], 'a minute after its last ask')
   assert.deepEqual(await asks(() => (at.seen(false), at.seen(true))), [])

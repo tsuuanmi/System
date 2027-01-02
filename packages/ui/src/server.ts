@@ -57,8 +57,8 @@ const STALE_MS = 4.5 * 60_000
 const FLOOR_MS = 15_000
 /** After a read that failed, only a press on "Read again" begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
 const RETRY_MS = 60_000
-/** What runs is read by itself when an ask comes this long after it was last read, or tried. */
-const RUNS_MS = 60_000
+/** What runs is read by itself when an ask comes this long after it was last read, or tried. Under the minute after which the page asks again, so that an ask that comes a little early reads it too. */
+const RUNS_MS = 45_000
 /** The most Works of a task one answer holds. */
 const WORKS = 50
 /** A text of at most this many characters goes as it is: compressed it is hardly shorter. */

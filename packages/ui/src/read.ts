@@ -180,8 +180,8 @@ export function readRuns(session: Session, last: View, ms = RUNS_MS): Promise<Ro
         missing.delete(row.id)
       }
       after = next.result.next
-      // The newest come first. What the whole read left out may be anywhere.
-      if (after === undefined || (!missing.size && !last.runningLeft)) return rows
+      // The newest come first, also before these Works those that `status` left out, which are the newest that run.
+      if (after === undefined || !missing.size) return rows
     }
     throw new Error(`the list of Works has over ${PAGES} pages`)
   }

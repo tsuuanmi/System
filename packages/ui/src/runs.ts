@@ -8,6 +8,9 @@ import { alone, type View } from './view.ts'
 /** The rows of `work.list` that were read, by the ID of their Work. */
 export type Rows = Map<string, Result<'work.list'>['works'][number]>
 
+/** What a Work waits for of which a row says that nothing runs, where the whole read did not say it: the page then says that it waits. */
+const UNSAID = 'what the next whole read says'
+
 export function lay(view: View, rows: Rows): View {
   /** How a Work ended, where its row says that it has. */
   const end = (id: string) => {
@@ -25,7 +28,7 @@ export function lay(view: View, rows: Rows): View {
         // A Host of an older release does not say it.
         if (runs === undefined) return work
         const workers = runs.step === work.step ? work.workers : []
-        return { ...work, step: runs.step, stepSince: runs.since, workers, waiting: runs.step ? undefined : work.waiting, atCheck: undefined }
+        return { ...work, step: runs.step, stepSince: runs.since, workers, waiting: runs.step ? undefined : (work.waiting ?? UNSAID), atCheck: undefined }
       }),
     ...[...rows.values()]
       .filter(({ id, status }) => status === 'running' && !known.has(id) && !over.has(id))
@@ -38,7 +41,7 @@ export function lay(view: View, rows: Rows): View {
         step: runs?.step,
         stepSince: runs?.since,
         workers: [],
-        waiting: undefined,
+        waiting: runs && !runs.step ? UNSAID : undefined,
         atCheck: undefined,
       })),
   ].sort((a, b) => a.since.localeCompare(b.since))
@@ -59,7 +62,7 @@ export function lay(view: View, rows: Rows): View {
   return {
     ...view,
     running,
-    // The rows go back to the last Work where the whole read left some out.
+    // `status` leaves out the newest, whose rows come before those of the Works that it names.
     runningLeft: 0,
     projects: [...new Set([...view.projects, ...running.flatMap(({ project }) => project ?? [])])],
     tasks: [...tasks, ...alone(running, held, (id) => rows.get(id)?.reviews?.url, view.pulls)],

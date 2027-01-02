@@ -489,9 +489,14 @@ test('what runs now says the step of each Work; where a row does not, as of an o
   for (const rows of [{}, { [RUNNING]: {} }] as Record<string, object>[])
     assert.deepEqual(now(rows), [[RUNNING, 'implement', undefined, ['claude-code/1'], undefined]])
   assert.deepEqual(now({ [RUNNING]: { runs: { step: 'implement', check: false, since } } }), [[RUNNING, 'implement', since, ['claude-code/1'], undefined]])
-  // Whose Worker runs another step is not known, nor what a Work waits for that ran before.
+  // Whose Worker runs another step is not known.
   assert.deepEqual(now({ [RUNNING]: { runs: { step: 'check', check: true, since } } }), [[RUNNING, 'check', since, [], undefined]])
-  assert.deepEqual(now({ [RUNNING]: { runs: {} } }), [[RUNNING, undefined, undefined, [], undefined]])
+  // A Work of which nothing runs waits, also where what for is not known.
+  const unsaid = 'what the next whole read says'
+  assert.deepEqual(now({ [RUNNING]: { runs: {} }, [SECOND]: { runs: {} } }), [
+    [RUNNING, undefined, undefined, [], unsaid],
+    [SECOND, undefined, undefined, [], unsaid],
+  ])
   assert.deepEqual(now({ [RUNNING]: { runs: {} } }, waits), [[RUNNING, undefined, undefined, [], 'a free Slot']])
   assert.deepEqual(now({ [RUNNING]: { runs: { step: 'implement', check: false, since } } }, waits), [[RUNNING, 'implement', since, [], undefined]])
   assert.deepEqual(now({ [SECOND]: {} })[1], [SECOND, undefined, undefined, [], undefined], 'a new one of an older Host')
