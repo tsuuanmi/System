@@ -6,6 +6,8 @@ covers: [packages/work/workflows/review.yml]
 
 A Coordinator [submits a `review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) with `reviews`, the ID of a Work or a repair whose pull request is open; a `development` Work [asks for the same step itself](../workflows/development.yml).
 
+The Evidence of the review names the commit that an Attempt handed in and says whether it is on the pull request. Beside a criterion that the Attempt left to the Check stands the Verdict on that commit, or `not known` when its Work has none for it.
+
 ## The criterion verdicts
 
 The reader of a change says of each acceptance criterion whether it is met. `work.show` gives that as the `reading` of the Attempt: the `commit` that was read, and `verdicts`. The writer of the newest change never reads the change; [who wrote an older part may](routing.md#who-may-review), when nobody else can.

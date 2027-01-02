@@ -305,6 +305,9 @@ function bounded(text: string, most: number, name: string): string {
   return `${kept}${kept.endsWith('\n') ? '' : '\n'}[${name} is cut here: ${bytes.length - end} bytes were left out.]\n`
 }
 
+/** The head of a pull request, and a repository that holds it. */
+type PullRequestHead = Pick<GitTree, 'repository' | 'commit'>
+
 /** One text of the record of a pull request; `name` begins the line that says it was cut or left out. */
 interface Part {
   name: string
@@ -1966,8 +1969,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
     })
   }
-  /** For a review and for a repair: the Task, the reports and the Check Verdict of each of these Works, in their order. */
-  const reportsOn = async (chain: readonly WorkState[], refuse: (why: string) => never): Promise<Part[]> => {
+  /**
+   * For a review and for a repair: the Task, the reports and the Check Verdicts of each of these Works, in their order. Beside
+   * each Attempt that made a commit stands whether that is in `head`, the head of the pull request.
+   */
+  const reportsOn = async (chain: readonly WorkState[], head: PullRequestHead, refuse: (why: string) => never): Promise<Part[]> => {
     const parts = await Promise.all(
       chain.map(async (work) => {
         const text = await artifacts.readText(work.view.task)
@@ -1987,14 +1993,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             ].join('\n'),
           },
         ]
-        const check = work.view.check
+        const { events } = table.get(work.view.id)!
+        const made = new Map(events.flatMap((event) => (event.type === 'observed' && event.change ? [[event.attempt, event.change.commit]] : [])))
+        const checks = events.filter((event) => event.type === 'verified')
         for (const step of work.view.steps)
           for (const attempt of step.attempts) {
             if (step.kind !== 'worker' || !writes(work, step.id)) continue
             const { report, reason, summary } = attempt
+            const commit = made.get(attempt.id)
+            const check = checks.findLast(({ subject }) => subject === commit)
+            const on = commit !== undefined && (await inHead(head.repository, commit, head.commit).catch((error: unknown) => refuse(message(error))))
             const lines = (said: (text: string) => string) =>
               [
                 `- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${reason ? `: ${said(reason)}` : ''}`,
+                ...(commit === undefined ? [] : [`  commit: ${commit}, ${on ? 'on' : 'not on'} the pull request`]),
                 ...(report
                   ? [`  report: ${said(report.reason)}`, ...report.criteria.map((c) => `  - ${c.id}: ${shownStatus(c.status, check)}: ${said(c.evidence)}`)]
                   : summary
@@ -2004,9 +2016,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             parts.push({ name: `The report of Attempt ${attempt.id} of Work ${work.view.id}`, text: lines((text) => text), shown: lines(own) })
           }
         parts.push({
-          name: `The Check Verdict of Work ${work.view.id}`,
-          text: check
-            ? `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}`
+          name: `The Check Verdicts of Work ${work.view.id}`,
+          text: checks.length
+            ? checks
+                .map(
+                  (check) =>
+                    `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}`,
+                )
+                .join('\n')
             : '- no Check Verdict',
         })
         return parts
@@ -2079,12 +2096,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const recordOf = async (
     works: readonly WorkState[],
     on: { repository: string; number: number },
-    head: string,
+    head: PullRequestHead,
     refuse: (why: string) => never,
   ): Promise<NonNullable<WorkerRequest['record']>> => {
     const texts = await Promise.all(
       partsOn(on)
-        .filter((part) => part.kind === 'review' && part.head === head)
+        .filter((part) => part.kind === 'review' && part.head === head.commit)
         .map(async ({ work, name, step }) => {
           const { attempt, text } = await reviewText(work, step)
           return {
@@ -2093,7 +2110,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           }
         }),
     )
-    return { works: boundedParts(await reportsOn(works, refuse)), reviews: boundedParts(await withoutLogins(texts)) }
+    return { works: boundedParts(await reportsOn(works, head, refuse)), reviews: boundedParts(await withoutLogins(texts)) }
   }
   const missing = (why: string): never => {
     throw new Error(why)
@@ -2101,7 +2118,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The same for a repair of the Work's own change. */
   const ownRecord = (work: WorkState): Promise<NonNullable<WorkerRequest['record']>> => {
     const { repository, number } = work.view.publication!
-    return recordOf([work], { repository: repository!, number: number! }, work.rounds!.read!.commit, missing)
+    return recordOf([work], { repository: repository!, number: number! }, { repository: work.admitted.repository!, commit: work.rounds!.read!.commit }, missing)
   }
   /** The Task of a review of the Work's own change, as a Coordinator would write it: after a repair it names the head read last and the findings then. */
   const readingTask = async (work: WorkState): Promise<Task> => {
@@ -2132,19 +2149,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const evidenceFor = async (
     named: string,
     pr: { number: number; url: string; baseRefName: string },
-    head: string,
+    head: PullRequestHead,
     mergeBase: string,
     check: Admitted['check'],
     chain: readonly WorkState[],
     refuse: (why: string) => never,
   ): Promise<string> => {
-    const reports = await reportsOn(chain, refuse)
+    const reports = await reportsOn(chain, head, refuse)
     const labels = await labelsOf(chain, refuse)
     return [
       `Pull request: #${pr.number}, ${pr.url}`,
-      `Head you read: ${head}`,
+      `Head you read: ${head.commit}`,
       `Merge base of the head and ${pr.baseRefName}: ${mergeBase}`,
-      `The change between them: git diff ${mergeBase} ${head}`,
+      `The change between them: git diff ${mergeBase} ${head.commit}`,
       ...(check ? [`The Check command of the workspace: ${check.run}`] : []),
       '',
       `You review the pull request of Work ${named}. Each Work below gives its Task, as a Worker was given it, then its report.`,
@@ -2192,7 +2209,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const wrote = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit).catch((error: unknown) =>
       refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`),
     )
-    const evidence = await evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, chain.filter(landed), refuse)
+    const evidence = await evidenceFor(named, pr, found.head, found.mergeBase, root.admitted.check, chain.filter(landed), refuse)
     return {
       review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', ...wrote },
       evidence,
@@ -2310,7 +2327,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (!pr || pr.state !== 'OPEN') refuse(`Work ${original.view.id} has no open pull request`)
           base = await repairHead(repository, destination.remote, branch)
           repair = { work: original.view.id, branch, number: pr!.number, url: pr!.url, repository: target }
-          record = await recordOf(chainOf(original).filter(landed), repair, base.commit, refuse)
+          record = await recordOf(chainOf(original).filter(landed), repair, base, refuse)
           // As its writer's session has it. Where git cannot say which change is the last, the tier of the Work named stands for it.
           if (params.tier === undefined) untold = ((await lastChange({ admitted: { repair, base } }).catch(() => undefined)) ?? original.admitted).tier
         } catch (error) {
@@ -2706,7 +2723,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
                 const text = await evidenceFor(
                   id,
                   { number: result.number!, url: result.url!, baseRefName: base },
-                  head.commit,
+                  head,
                   mergeBase,
                   work.admitted.check,
                   [work],
