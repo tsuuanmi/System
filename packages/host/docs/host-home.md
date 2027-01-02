@@ -6,7 +6,45 @@ covers: [packages/host/src/home.ts, packages/host/src/last-use.ts]
 
 The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: the Host closes one that is open to others and refuses one of another user.
 
-**Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md). A backup holds [a few of these](backup.md) alone.
+**Delete nothing marked "No".** What is not named here is yours. A backup holds [a few of these](backup.md) alone.
+
+Put what you add into `local/`, so that the top of the home stays as this page says; [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md) and its `.gitignore` stay at the top. The Host neither reads nor writes in `local/` unless a setting of yours names a path there, and a [backup](backup.md) does not hold it. A login or a folder that a client's permissions name by its path moves only together with that permission.
+
+```text
+~/.system/
+│   settings and notes, which people write
+├── cordis.patch.yml
+├── projects/<name>/
+├── ui/names.json
+│   logins
+├── .credentials.yaml
+├── accounts/
+├── mcp/
+│   what the Host and its programs keep
+├── state.sqlite, -wal, -shm
+├── attachments/
+├── schedules/<name>.json
+├── ui/logins.json
+├── ui/schedules-aside.yml
+├── ui/approvals.*
+├── elsewhere/
+├── namespaces/
+├── health-check.json
+├── merge-answers.json
+├── host.sock
+├── system-trial-*/
+├── worker/
+│   the install
+├── source/
+├── releases/<commit>/
+├── current
+├── bin/system
+├── node/v<version>/
+│   backups
+├── backups/
+│   what you add
+└── local/
+```
 
 | Entry | May it go |
 | --- | --- |
@@ -32,6 +70,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `node/v<version>/` | Not the one that `bin/system` and the unit name |
 | `worker/` | While no Host uses it |
 | `mcp/`, **with a token** | Once the Host no longer knows [the device](../../../docs/operations/mcp-over-tailnet.md#take-one-back) |
+| `local/`, yours | As you decide: no [backup](backup.md) holds it |
 
 A name that ends in `.new` or `.tmp` is left by a killed write, and may go once no program writes there.
 
