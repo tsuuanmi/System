@@ -210,7 +210,7 @@ test('a product shows its broken limits first, then those not known, then those 
       product({ product: 'c', title: 'C', measures: [] }),
       one,
     ),
-    { tasks: ['shop/broken-limit-above', 'library/broken-limit-below'], hash: LIMITS },
+    { tasks: ['shop/broken-limit-above', 'library/broken-limit-below', 'shop/broken-limit-exact'], hash: LIMITS },
   )
   let html = first()
   assert.deepEqual(rows(html), [
@@ -228,11 +228,18 @@ test('a product shows its broken limits first, then those not known, then those 
     ['The unknown not known at most 1', false, ''],
     ['The exact 85% at least 85%', false, ''],
   ])
-  // Why one is not known stands below it without a press, and a kept one is its line alone.
+  // Why one is not known stands below it without a press, and below a kept one the task that mends it, while that is open.
   assert.match(
     text(pane(html)),
-    /The unknown not known at most 1 Due times without a record\. Not known: The record is too young\. The exact 85% at least 85% Where tasks/,
+    /The unknown not known at most 1 Due times without a record\. Not known: The record is too young\. The exact 85% at least 85% Mend shop\/broken-limit-exact: it keeps its limit again Where tasks/,
   )
+  assert.match(pane(html), /<a href="#goals\?task=shop\/broken-limit-exact">/)
+  const mended = await open(files(one), {
+    tasks: ['shop/broken-limit-exact'],
+    hash: PRODUCT,
+    change: (view) => view.tasks.forEach((t: any) => (t.column = 'done')),
+  })
+  assert.doesNotMatch(mended.html(), /broken-limit-exact/)
   // What is counted, the last days and the task of its own Project that mends it stand where a missed one opens.
   assert.match(text(pane(go(above))), /The cost of a day\. Mend shop\/broken-limit-above: it keeps its limit again Open Example$/)
   assert.match(text(pane(go(below))), / 30\/12\/2025: 6 · 31\/12\/2025: not known · 01\/01: 4 Open Example$/)

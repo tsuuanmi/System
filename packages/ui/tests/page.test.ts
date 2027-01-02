@@ -418,7 +418,7 @@ const text = (html: string) =>
 /**
  * What a page or a dialog says, a line for each heading, row and paragraph: `#` is a heading by its level, `==` a column, `>` what is
  * chosen, `!` what has the colour of a fault, `+` a shut fold and `-` an open one, and `[shop]` the dot of a Project. What a fold holds
- * is set in under it. A step is one line: its time, its name and how it came out.
+ * is set in under it. A step is one line: its time, its name and how it came out, where that is seen.
  */
 const seen = (html: string) => {
   const lines: string[] = []
@@ -430,8 +430,9 @@ const seen = (html: string) => {
     .replace(/<details[^>]*?( open)?><summary>/g, (_, open) => `\n\x01${open ? '-' : '+'} `)
     .replaceAll('</details>', '\n\x02\n')
     .replace(
-      /<li([^>]*)><span class="at">([^<]*)<\/span><div>(?:<p class="sn">([^<]*)<\/p><p class="how( bad)?">([\s\S]*?)<\/p>)?<\/div><\/li>/g,
-      (_, of, hour, name = '', fault, how = '') => `\n${of.includes('aria-current') ? '> ' : ''}${hour} ${name}${fault ? ' !' : ''} ${how}\n`,
+      /<li([^>]*)><span class="at">([^<]*)<\/span><div>(?:<p class="sn">([^<]*)<\/p><p class="how( bad| heard)?">([\s\S]*?)<\/p>)<\/div><\/li>/g,
+      (_, of, hour, name = '', kind, how = '') =>
+        `\n${of.includes('aria-current') ? '> ' : ''}${hour} ${name}${kind === ' bad' ? ' !' : ''} ${kind === ' heard' ? '' : how}\n`,
     )
     .replace(/<h(\d)[^>]*>/g, (_, level) => `\n${'#'.repeat(level)} `)
     .replace(/<\w+ [^>]*aria-current="true"[^>]*>/g, '\n> ')
@@ -4230,7 +4231,7 @@ test('an opened task with one change says without a press why it was made, what 
       ## shop A
       In progress
       PR 41 open
-      Running for 1 min
+      Running for 2 days
       Nothing is linked.
       ### Why
       Buyers ask for the tax .
@@ -4239,13 +4240,13 @@ test('an opened task with one change says without a press why it was made, what 
       The receipt shows the tax.
       ### How it went
       13/01
-      05:00 Writing Done
+      05:00 Writing
       05:40 Check Passed
       14/01
-      07:00 Review Done
+      07:00 Review
       15/01
-      08:20 Repair Done
-      08:30 Review 2 ! Failed. The <b>reader</b> gave up. One finding is open.
+      08:20 Repair
+      08:30 Review 2 ! Failed: the <b>reader</b> gave up
       > 08:50 Repair 2 Running
       Check 2 Not begun
       + Details
@@ -4266,6 +4267,7 @@ test('an opened task with one change says without a press why it was made, what 
         The tax is rounded once.
         #### Review 2
         Claude 1
+        One finding is open
         #### Repair 2
         Codex 1
     `,
@@ -4394,7 +4396,7 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
     ### What changed
     Done.
     ### How it went
-    Writing Done
+    Writing
     ### Asked for the writer's word
     The receipt of night@example.com has <img src=x>. Writer: shown
     + Details
@@ -4656,8 +4658,8 @@ test('a task of several changes has a line for each but the one that is shown, w
     [8, 'Title 8', ['Repair'], '08/01', 'Repair'],
     [7, 'Title 7', ['Review'], '07/01', 'Review'],
   ] as const)
-    assert.deepEqual(shownAfter(n), [`### ${name}`, ...facts, '### How it went', day, `10:00 ${step} Done`, '+ Details', `  #### ${step}`, `  ${wrote4}`])
-  assert.deepEqual(shownAfter(5).slice(-5), ['10:00 Report 1 Done', 'Synthesis Done', '+ Details', '  #### Report 1', `  ${wrote4}`])
+    assert.deepEqual(shownAfter(n), [`### ${name}`, ...facts, '### How it went', day, `10:00 ${step}`, '+ Details', `  #### ${step}`, `  ${wrote4}`])
+  assert.deepEqual(shownAfter(5).slice(-5), ['10:00 Report 1', 'Synthesis', '+ Details', '  #### Report 1', `  ${wrote4}`])
   assert.deepEqual(
     shownAfter(1),
     seenAs(`
@@ -4668,9 +4670,9 @@ test('a task of several changes has a line for each but the one that is shown, w
     10:00 Writing ! Says 1 of 4 shown, 1 left to the Check
     Check Passed
     02/01
-    10:00 Review Done
+    10:00 Review
     03/01
-    10:00 Repair ! Failed. Refused <img src=x> at 07:30 14/01.
+    10:00 Repair ! Failed: refused <img src=x> at 07:30 14/01
     ! Not published: no network
     ### Asked for the writer's word, 2 not shown, 1 left to the Check
     second ! Writer: not shown
@@ -4769,7 +4771,7 @@ test('each criterion stands in a line by its requirement as the word of its writ
     ### Why
     Sell.
     ### How it went
-    Writing ! Says 2 of 3 shown. The second is not met
+    Writing ! Says 2 of 3 shown: the second is not met
     ### Asked for the writer's word, 1 not shown
     The tax stands there. ! Writer: not shown
     proof 2 of night@example.com
@@ -5089,11 +5091,11 @@ test('a step of several tries says how many, and the details have each with its 
       15/01
       08:10 Writing Done, 2 tries
       08:18 Check Passed
-      08:30 Review Done
+      08:30 Review
       08:33 Repair Done, 2 tries
-      08:35 Check 2 ! Failed. Exited with 1
-      08:40 Report Done
-      08:44 Quotations Done
+      08:35 Check 2 ! Failed: exited with 1
+      08:40 Report
+      08:44 Quotations
       + Details
         #### Writing
         Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out · 6 min · $2.10
@@ -5145,14 +5147,14 @@ test('a step of several tries says how many, and the details have each with its 
   assert.deepEqual(
     stepLines(odd).map((line) => line.join(' ').replace(/for this shelf .*…/, '…')),
     [
-      'Writing Not finished. The Worker could not take it: quota',
+      'Writing Not finished: the Worker could not take it: quota',
       'Try 1 Failed Codex 1 · under $0.01',
-      'Report 1 Failed. No Worker is left …',
+      'Report 1 Failed: no Worker is left …',
       'Report 2 Not confirmed stopped Codex 1',
       'Check Running Host',
     ],
   )
-  assert.equal(occurrences('No Worker is left', odd), 1)
+  assert.equal(occurrences('o Worker is left', odd), 1)
 })
 
 test('a task shows 10 changes and 10 more on a press, asks once for the Works that were not read, at most 50 at a time, and says when a read failed or did not come and that one can be asked for again', async () => {
@@ -5293,8 +5295,17 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
     ['Check Not begun', 'Review Not begun', 'Repair Not begun', 'Check 2 Not begun', 'Review 2 Not begun', 'Repair 2 Not begun'],
   )
   const tried = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (_, n): [string, string] => [n < 21 ? 'lost' : 'failed', 'host'])]])
+  // It began when its first try did, also where that is not shown, and where that is not known it says so.
+  const first22 = tried.steps[0]!
+  assert.equal(first22.attempts.length, 20)
   assert.match(
-    text(taskOf(await opensTask(tried, 'succeeded'))),
+    text(taskOf(await opensTask({ ...tried, steps: [{ ...first22, began: undefined }] }, 'succeeded'))),
+    /Check Failed, 22 tries\. It is not known when it began/,
+  )
+  const since = { ...tried, steps: [{ ...first22, began: '2026-01-15T07:10:00.000Z' }] }
+  assert.deepEqual(timeline(taskOf(await opensTask(since, 'succeeded'))), ['15/01', '07:10 | Check | ! Failed, 22 tries'])
+  assert.match(
+    text(taskOf(await opensTask(since, 'succeeded'))),
     /Check Failed, 22 tries Details Check Host 2 earlier Attempts not shown\. Try 3 Lost Host Try 4 .* Try 22 Failed Host/,
   )
   const old = await opensTask({ id: ref(1), failed: 'Tool work_show not found', missing: true } as never, 'succeeded')
@@ -5355,7 +5366,7 @@ test('an opened task follows the newer state of its Works, says when the list is
   Object.assign(shown, lists([item('a', { works: [oneWork(1, 'failed')] })]))
   at.press({ now: '1' })
   await at.settle()
-  assert.match(text(taskOf(at)), / Failed\. Its steps were read while it ran\. Read again /)
+  assert.match(text(taskOf(at)), / The Work failed Its steps were read while it ran\. Read again /)
   assert.doesNotMatch(text(taskOf(at)), /Waiting for/)
 })
 
@@ -7313,7 +7324,7 @@ test('a row of a goal says one word alone, and a Topic in a word or two how far 
   assert.equal(row('topic-shop/formats', asked('#goals?other')), 'Formats Answers from 11:00')
 })
 
-/** The timeline of an opened task: each day, and each step as its time, its name and how it came out. `>` is the one that runs, brackets are one that has not begun, `!` is a fault. */
+/** The timeline of an opened task: each day, and each step as its time, its name and how it came out. `>` is the one that runs, brackets are one that has not begun, `!` is a fault, and `~` is only heard. What is said of a Work and of no step has no name. */
 const timeline = (html: string) =>
   [
     ...html
@@ -7322,9 +7333,10 @@ const timeline = (html: string) =>
       .matchAll(/<li class="day"><span class="at">([^<]*)<|<li([^>]*)><span class="at">([^<]*)<\/span><div>([\s\S]*?)<\/div><\/li>/g),
   ].map(([, day, of, hour, held]) => {
     if (day) return day
+    if (!held!.includes('class="sn"')) return ` | ${text(held!)}`
     const [, name, rest] = /<p class="sn">([^<]*)<\/p>([\s\S]*)/.exec(held!)!
     const named = of!.includes('aria-current="step"') ? `> ${name}` : of!.includes('class="later"') ? `(${name})` : name
-    return `${hour} | ${named} | ${/class="how bad"/.test(rest!) ? '! ' : ''}${text(rest!)}`
+    return `${hour} | ${named} | ${/class="how bad"/.test(rest!) ? '! ' : /class="how heard"/.test(rest!) ? '~ ' : ''}${text(rest!)}`
   })
 
 /** What one press would open: each fold with the text of its row and what it holds. None holds another. */
@@ -7527,7 +7539,7 @@ test('an opened task says at a glance its state and its goal, how each step came
       ### How it went
       Writing ! Says 1 of 4 shown, 1 left to the Check
       Check Passed
-      Review ! Failed, 2 tries. Gave up 2
+      Review ! Failed, 2 tries: gave up 2
       ### Asked for the writer's word, 2 not shown, 1 left to the Check, 1 not known
       The tax stands. ! Writer: not shown
       No test. It was late.
@@ -7622,7 +7634,7 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     hash: '#goals?task=shop/a',
   })
   await late.settle()
-  assert.match(text(taskOf(late)), /What changed Change 1\. .* Repair Failed\. No room\. /)
+  assert.match(text(taskOf(late)), /What changed Change 1\. .* Repair Failed: no room /)
 })
 
 test('the page Work is two parts, Tasks and Research, each flat under its heading: what runs, failed or waits for the operator has a row, the rest a row with its number that opens as a list beside it, and a goal and its Topics say "Asking", "Paused", their points or "Done"', async () => {
@@ -7754,11 +7766,11 @@ test('the steps of a task are a timeline without a sign: at the left when each b
       const html = taskOf(at)
       assert.deepEqual(timeline(html), [
         '14/01',
-        '20:01 | Writing | Done',
+        '20:01 | Writing | ~ Done',
         '20:32 | Check | Passed',
         '23:40 | Review | ! 1 important finding',
         '15/01',
-        '00:03 | Repair | ! Failed, 2 tries. No room left',
+        '00:03 | Repair | ! Failed, 2 tries: no room left',
         ...(runs ? ['08:21 | > Check 2 | Running', ' | (Review 2) | Not begun'] : ['08:21 | Check 2 | Passed', '08:25 | Review 2 | No important finding']),
       ])
       const list = html.split('How it went')[1]!.split('</section>')[0]!
@@ -7775,7 +7787,117 @@ test('the steps of a task are a timeline without a sign: at the left when each b
       assert.doesNotMatch(said.split(' Details ')[0]!.split('How it went')[1]!, /\$| min\b/)
     }
   }
-  assert.match(STYLE, /\.timeline>li\{[^}]*grid-template-columns/)
+})
+
+test('the days and times of the steps stand in one column as wide as the widest, which the line is beside, so that a day of another year has room', async () => {
+  const work = shownWork(
+    1,
+    [
+      ['implement', 'succeeded', [['succeeded', 'codex/1']]],
+      ['check', 'succeeded', [['succeeded', 'host']]],
+    ],
+    (one) => {
+      one.steps[0].attempts[0].startedAt = '2025-12-31T20:25:00.000Z'
+      one.steps[1].attempts[0].startedAt = '2026-01-01T08:25:00.000Z'
+    },
+  )
+  const html = taskOf(await opensTask(work, 'succeeded'))
+  assert.deepEqual(timeline(html), ['31/12/2025', '20:25 | Writing | ~ Done', '01/01', '08:25 | Check | Passed'])
+  assert.equal(occurrences('<ol class="timeline">', html), 1)
+  // The list has the columns and each step takes them over: a width of its own would be that of no other.
+  assert.match(declared('.timeline'), /display:grid;grid-template-columns:minmax\([\d.]+em,max-content\) minmax\(0,1fr\)/)
+  assert.match(declared('.timeline>li'), /display:grid;grid-column:1 \/ -1;grid-template-columns:subgrid/)
+  assert.match(declared('.timeline .at'), /white-space:nowrap/)
+  // What is only heard is taken from the sight, not from the page.
+  assert.match(declared('.timeline .heard'), /clip-path:inset\(50%\)/)
+  assert.doesNotMatch(declared('.timeline .heard'), /display:none|visibility/)
+})
+
+test('the steps of a change are one timeline over all its Works: how one ended that was cancelled or failed stands once, at its last step in one sentence, and the head says for how long the change has run since its first step', async () => {
+  const at = (day: number, hour: string) => `2026-01-${day}T${hour}:00.000Z`
+  const part = (
+    n: number,
+    status: string,
+    reason: string | undefined,
+    admitted: string,
+    ...steps: [id: string, state: string, status: string, startedAt: string, reason?: string][]
+  ) =>
+    shownWork(
+      n,
+      steps.map(([id, state, ended]) => [id, state, [[ended, 'codex/1']]]),
+      (one) => {
+        Object.assign(one, { status, reason, admittedAt: admitted, ...(n > 1 ? { repairs: ref(1) } : {}) })
+        for (const [k, [, , , startedAt, why]] of steps.entries()) Object.assign(one.steps[k].attempts[0], { startedAt, reason: why })
+      },
+    )
+  const stopped = 'cancelled; the Worker was stopped; the Work was being cancelled'
+  const works = [
+    part(1, 'succeeded', undefined, at(14, '20:24'), ['implement', 'succeeded', 'succeeded', at(14, '20:25')]),
+    part(2, 'cancelled', 'a client cancelled the Work', at(14, '21:00'), ['implement', 'pending', 'cancelled', at(14, '21:01'), stopped]),
+    part(3, 'failed', 'step implement failed: no room; the disk has 2 MB', at(14, '22:00'), ['implement', 'failed', 'failed', at(14, '22:01'), 'no room']),
+    part(4, 'failed', 'no repair is left and the last review is not clean', at(14, '23:00'), ['implement', 'succeeded', 'succeeded', at(14, '23:01')]),
+    part(5, 'cancelled', 'a client cancelled the Work', at(14, '23:30')),
+    // A try of it had failed before: the details have why.
+    part(7, 'cancelled', undefined, at(14, '23:40'), ['implement', 'pending', 'failed', at(14, '23:41'), 'no Worker is left']),
+    part(6, 'running', undefined, at(15, '08:59'), ['implement', 'running', 'running', at(15, '08:59')]),
+  ]
+  const shown = lists(
+    [item('a', { works: works.map((w, n) => oneWork(Number(w.id.slice(2)), w.status, { at: w.admittedAt, ...(n ? { repairs: ref(1) } : {}) })).reverse() })],
+    {},
+    noneRuns,
+  )
+  const opened = async (given: object[]) => {
+    const one = await page(shown, { item: async () => ({ status: 200, body: { works: given } }), hash: '#goals?task=shop/a' })
+    await one.settle()
+    return taskOf(one)
+  }
+  const html = await opened(works)
+  assert.deepEqual(timeline(html), [
+    '14/01',
+    '20:25 | Writing | ~ Done',
+    '21:01 | Repair | A client cancelled the Work',
+    '22:01 | Repair 2 | ! Failed: no room',
+    '23:01 | Repair 3 | ! The Work failed: no repair is left and the last review is not clean',
+    ' | A client cancelled the Work',
+    '23:41 | Repair 4 | The Work was cancelled',
+    '15/01',
+    '08:59 | > Repair 5 | Running',
+  ])
+  assert.equal(occurrences('<ol class="timeline">', html), 1)
+  const said = text(html)
+  // Once each, with the Details; what the line has no room for stands there. The Work without a step has its end at the line too.
+  assert.equal(occurrences('cancelled the Work', said), 2)
+  for (const once of ['No Worker is left', 'no room', 'The disk has 2 MB', 'no repair is left']) assert.equal(occurrences(once, said), 1, once)
+  assert.doesNotMatch(said, /Not finished|being cancelled|was stopped|Cancelled/)
+  assert.match(said, /Running for 13 h /)
+  // Where the Works were not read the change runs since its first was admitted, and without that no time is told: not that of the newest.
+  assert.match(text(await opened([])), /Running Nothing is linked/)
+  const listed = shown.tasks.find((t) => t.id === 'a')!.works!
+  for (const one of listed) Object.assign(one, { at: works.find((w) => w.id === one.id)!.admittedAt })
+  assert.match(text(await opened([])), /Running for 13 h /)
+})
+
+test('a date in a reason is said as on every page, but not in a command, an address or a query string', async () => {
+  const kept = [
+    'gh run list --created 2026-01-02',
+    'git log --since=2026-01-02 -n 3',
+    'git log --since "2026-01-02" --until 2026-01-03',
+    'report 2026-01-02 --force',
+    'gh run list -L 5 2026-01-02',
+    '`report 2026-01-02 all`',
+    'https://example.com/a?since=2026-01-02&to=2026-01-03',
+    'https://example.com/a?at=2026-01-02T08:00:00Z',
+    '?since=2026-01-02',
+    'created:>2026-01-02',
+    'notes/2026-01-02.md',
+  ]
+  for (const one of kept) {
+    const at = await page(lists([item('a', { because: `see ${one} now` })]), { hash: '#goals?task=shop/a' })
+    assert.ok(text(taskOf(at)).includes(one), `${one}: ${text(taskOf(at))}`)
+  }
+  const prose = 'the day 2026-01-02, (2026-01-03) and 2026-01-04: with --force it ran, since 2026-01-02T08:00:00Z.'
+  const at = await page(lists([item('a', { because: prose })]), { hash: '#goals?task=shop/a' })
+  assert.match(text(taskOf(at)), /The day 02\/01, \(03\/01\) and 04\/01: with --force it ran, since 08:00 02\/01\./)
 })
 
 test('of several changes one that failed after the running one began is named with why without a press, and the pull request that a Work published is linked where the list has no address of it', async () => {

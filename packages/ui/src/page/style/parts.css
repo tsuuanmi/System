@@ -216,9 +216,16 @@ textarea:disabled {
   margin: 0;
   padding: 0;
 }
+/* One column of times for all the steps, as wide as the widest of them: a day of another year has its year. */
+.timeline {
+  display: grid;
+  grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr);
+}
 .timeline > li {
   display: grid;
-  grid-template-columns: 3.2em minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  position: relative;
   margin: 0;
 }
 .timeline > li > div {
@@ -227,10 +234,11 @@ textarea:disabled {
   overflow-wrap: anywhere;
 }
 .timeline .at {
-  padding-top: var(--s2);
+  padding: var(--s2) var(--s4) 0 0;
   color: var(--dim);
   font-size: var(--small);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .timeline .how {
   font-size: var(--small);
@@ -241,6 +249,14 @@ textarea:disabled {
 }
 .timeline .how.bad {
   font-weight: var(--plain);
+}
+/* How a step stands that only ended well: for who hears the page, as who sees it reads that from its time. */
+.timeline .heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .timeline [aria-current] .sn {
   color: var(--blue);

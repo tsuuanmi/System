@@ -74,7 +74,7 @@ Each goal, a [direction of research](../../research/docs/directions.md), has one
 - **On a computer** it stands beside the list. Its row is marked there, or the row of the goal or the list that holds it, and the way back above it leads to that one. When a reading moves the row, it stays marked, and in view if it was. **In one column** it is a page of its own, with the same way back.
 - A task that is opened again is read again.
 - Without `schedules` the page does not read the goals, and says so.
-- **A date** is in numbers, the day before the month, as 08/01, with the year only when it is another one. A time is 20:37, and both together are 20:37 08/01.
+- **A date** is in numbers, the day before the month, as 08/01, with the year only when it is another one. A time is 20:37, and both together are 20:37 08/01. In a reason a date stays as it is inside an address, a path or a command: one in backticks, or with an option such as `--since` before the date or right after it.
 
 ### A report
 
@@ -85,8 +85,9 @@ Under **Asked now**, **Paused** means that each Schedule with a Question of the 
 ### A task
 
 - **An opened task** has its state and its goal, and then **Why**, **What changed**, **How it went**, and **Asked for** with a line for each criterion, those that are not shown first. None of these lines opens. Why a criterion is not shown stands below its line. A goal whose file the page does not have reads "Goal not known". Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
-- **How it went** is a timeline of the steps. At the left stands when each began, and the day above the first step and above each that begins on another day. Below the name of a step one line says how it came out, and why it failed; of a review it says how many important findings its last line counts. A step that has not begun has no time.
-- **How long the task took** and what it cost stand once, above. While a Work of it runs, "Running for 2 h" stands there in place of the time.
+- **How it went** is a timeline of the steps. At the left stands when each began, and the day above the first step and above each that begins on another day. Below the name of a step one line says how it came out, and the first sentence of why it failed; of a review it says how many important findings its last line counts. A step that only ended well has no such line, and a screen reader hears "Done". A step that has not begun has no time, and one of more than 20 tries whose first has no recorded time says that it is not known when it began.
+- **The reviews and repairs of a change** are in the same timeline. How a Work of it ended, such as "A client cancelled the Work", stands once, at the step that failed or else at its last step; the rest of the reason is in Details.
+- **How long the task took** and what it cost stand once, above. While a Work of it runs, "Running for 2 h" stands there in place of the time: since the first step of the change that runs began, with the waits between its steps. Until its first Work is read that is since this was admitted, and where that is not known either it says "Running" alone.
 - **Details** is one row below them. It opens to the rest as text: of each step its model, its tokens, its time and cost, its tries and what its Worker said, and of each criterion the evidence. Of a text that begins above it has only what follows, so a criterion whose whole evidence stands above is not there.
 - **Of several changes** one is shown: the one that runs, else that of the newest Work. Each other one is a line below it with its pull request, its state and its day. One that failed after the running one began comes first and says why, then those with an open pull request. A press shows that one in its place, and its time and cost stand in Details.
 - **"Shown"** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)), and "Not shown" that it said `not-met`. It is no Verdict of a Check. The newest of the two counts, also against the writer, and a later `unknown` does not replace it. The details name the commit that was read, which can be older than the change.
@@ -125,6 +126,6 @@ The page says in one sentence how many things are off. Below it stand two lists,
 
 ### A product
 
-A product has its limits, each on a line with its value and what it may be, those that are missed first. A missed one leads to its own page, as in **Look at**: what is counted and the last days stand there. Why one is not known stands below it. Below the limits stand its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
+A product has its limits, each on a line with its value and what it may be, those that are missed first. A missed one leads to its own page, as in **Look at**: what is counted and the last days stand there. Why one is not known stands below it, and below a kept one the task that mends it, while that is open. Below the limits stand its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
 
 A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and **Limits** says why.

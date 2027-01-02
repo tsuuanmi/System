@@ -4,6 +4,16 @@ const runsSince = (X, L) =>
     .map((info) => info.at || X.full.get(info.id)?.admittedAt || D.running.find((r) => r.id === info.id)?.since)
     .filter(Boolean)
     .sort()[0]
+// Since when a change has run: since its first step began, or where that was not read since the Work of it was admitted.
+const ranSince = (chain) => {
+  const admitted = ({ id, info, x }) => info.at || x.admittedAt || D.running.find((r) => r.id === id)?.since
+  for (const c of chain) {
+    const steps = (c.w?.steps || []).filter((s) => s.attempts.length)
+    if (c.w?.steps && !steps.length) continue
+    return (steps.length && beganAt(steps[0])) || admitted(c)
+  }
+  return admitted(chain[0])
+}
 // Whether a change failed after that time: a failure that the one that runs does not show.
 const failedSince = (chain, prs, since) =>
   !!since &&
@@ -185,22 +195,24 @@ const taskHtml = (X) => {
     chain = all?.find((chain) => chain.some((c) => c.id === X.at)) ?? all?.[0],
     // The day that stands above the last of the steps that are shown.
     on = (chain || [])
-      .flatMap(({ w }) => (w?.steps || []).map((s) => !s.earlier && s.attempts[0]?.startedAt))
+      .flatMap(({ w }) => (w?.steps || []).map(beganAt))
       .filter(Boolean)
       .map(dm)
       .at(-1),
     stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t, on) : ''),
-    since = runsSince(X, t.works || []),
+    // The change that runs, also while another one was pressed.
+    runs = [chain, ...(all || [])].find((chain) => chain?.some((c) => c.info.status === 'running')),
+    since = runs && ranSince(runs),
     [took, cost] = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {}))),
     // Of one that runs how long it has run stands in the place of the time of its steps.
-    sums = [!since && took, cost && cost + ' at API prices'].filter(Boolean).join(', '),
+    sums = [!runs && took, cost && cost + ' at API prices'].filter(Boolean).join(', '),
     facts = [
       SIGNS.includes(t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       goalIn(t),
       still.join(', ') + (last && !done && dayOf(last) !== on ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
-      since && 'Running for ' + ago(since),
+      runs && (since ? 'Running for ' + ago(since) : 'Running'),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
     ].filter(Boolean)
   return [

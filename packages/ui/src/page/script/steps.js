@@ -379,21 +379,54 @@ const evidence = (chain, unread) => {
   ]
 }
 
-const wasOff = (a) => a.unavailable && cap1(because('the Worker could not take it: ' + a.unavailable))
-// Why a Work ended without its result, a sentence for each part: said at the step it names, else at the last that failed, else below
-// the steps.
+const wasOff = (a) => a.unavailable && because('the Worker could not take it: ' + a.unavailable)
+// Why a Work ended without its result, a sentence for each part; and the step that its reason names, else the last that failed.
 const brokeAt = (w) => {
     const L = w.steps.filter((s) => s.state === 'failed'),
       [, id] = /^step (\S+) failed: /.exec(w.reason) || []
     return L.find((s) => s.id === id) ?? L.at(-1)
   },
+  reasonOf = (w) => because(w.reason || '').replace(/^step \S+ failed: |; the comment on it is \S+/g, ''),
   endedBy = (w) =>
     w.reason &&
-    because(w.reason)
-      .replace(/^step \S+ failed: |; the comment on it is \S+/g, '')
+    reasonOf(w)
       .split('; ')
       .map((s) => cap1(s) + (/[.!?…]$/.test(s) ? '' : '.'))
       .join(' ')
+// A reason as its first sentence, without its full stop, and the rest of it.
+const leads = (text) => {
+    const [first] = /^(?:[^]*?(?:(?=; )|(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?=\s+["'(*`]*[\p{Lu}\p{N}]))|[^]*)/u.exec(text)
+    return [first.trim().replace(/(?<!\.)\.$/, ''), text.slice(first.length).replace(/^[;\s]+/, '')]
+  },
+  // Whether a step tells by its own failure how its Work ended: the one that the reason names, or that failed last of all.
+  tells = (w, s) =>
+    w.status === 'failed' &&
+    !w.stale &&
+    s === brokeAt(w) &&
+    (/^step \S+ failed: /.test(w.reason) || s === w.steps.findLast((one) => one.attempts.length || one.state === 'failed')),
+  // How a Work ended that no step of it tells, in one sentence, and the rest of its reason.
+  endOf = (w) => {
+    if (w.status === 'running' || w.steps.some((s) => tells(w, s))) return ['', '']
+    const [first, more] = leads(reasonOf(w))
+    return [
+      cap1(
+        w.status === 'failed'
+          ? 'the Work failed' + (first && ': ' + first)
+          : first || (w.status === 'succeeded' ? '' : `the Work was ${w.status}`),
+      ),
+      more,
+    ]
+  },
+  // Why a try was cancelled, without that it was, which is how its Work ended.
+  apart = (w, reason = '') =>
+    w.status !== 'cancelled'
+      ? reason
+      : reason
+          .split('; ')
+          .filter((s) => !/^(?:cancelled|.* was stopped|(?:.* while )?the Work was being cancelled)$/.test(s))
+          .join('; '),
+  // When the first try of a step began, also where that try is not shown.
+  beganAt = (s) => (s.earlier ? s.began : s.attempts[0]?.startedAt)
 // The name of a step in its change: the rounds of writing, Check, review and repair count over all its Works.
 const roundOf = (w, s) => {
   const kind = w.repairs && s.id === 'implement' ? 'repair' : /^(check|review|repair)(?:-\d+)?$/.exec(s.id)?.[1]
@@ -403,19 +436,23 @@ const roundOf = (w, s) => {
 }
 // A step in the timeline: when it began, its name, and below that one line on how it came out, with why it failed; before the first of another day
 // that day. And what the details have of it: by whom, its tokens, its time and cost, its tries and what its Worker said, of which `more` is the rest
-// where the beginning stands above.
-const stepRow = (w, s, more) => {
+// where the beginning stands above. `end` is how its Work ended, where this step is the last of it.
+const stepRow = (w, s, more, [end, endMore] = ['', '']) => {
   const L = s.attempts,
     last = L.at(-1),
     broke = s.state === 'failed' || (s.state === 'pending' && last),
-    why = (broke && ((s === brokeAt(w) && endedBy(w)) || cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
+    // One that was not finished when its Work ended says only that end.
+    cut = !!end && ['pending', 'running'].includes(s.state),
+    // Why it did not end well, of which the line has the first sentence.
+    told = (broke && !cut && ((tells(w, s) && reasonOf(w)) || because(s.reason || last?.reason || '') || (last && wasOff(last)))) || '',
+    [why, whyMore] = leads(told),
     said = more ?? ((s.state === 'succeeded' && last?.said) || ''),
-    one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
-    // Of tries that are not shown it is not known when the first began.
-    began = s.earlier ? undefined : L[0]?.startedAt,
+    one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state || (cut && last.status === w.status)),
+    began = beganAt(s),
     day = began && dm(began) !== onDay ? dm(began) : '',
     // What stands above it already is not said again.
-    note = (t) => dim(t && !why.startsWith(t.replace(/\.$/, '')) && !(why.endsWith('…') && t.startsWith(why.slice(0, -1))) && t)
+    above = cap1(told),
+    note = (t) => dim(t && !above.startsWith(t.replace(/\.$/, '')) && !(above.endsWith('…') && t.startsWith(above.slice(0, -1))) && t)
   if (day) onDay = day
   const triesHtml = L.map((a, i) => {
       const lost = a.status === 'lost',
@@ -427,22 +464,28 @@ const stepRow = (w, s, more) => {
           ? ''
           : `<p class="try">Try ${(s.earlier || 0) + i + 1}${came ? ` <span class="st ${kind}">${e(cap1(came))}</span>` : ''}</p>` +
             usedOf(a.startedAt !== began && a.startedAt, figures)) +
-        say(wasOff(a)) +
-        say(a.reason && cap1(because(a.reason)))
+        say(a.unavailable && cap1(wasOff(a))) +
+        say(cap1(because(apart(w, a.reason))))
       )
     }).join(''),
     figures = figuresOf(s),
     name = roundOf(w, s),
     inside =
       (one || s.tries > 1 ? usedOf('', figures) : '') +
-      (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
+      (s.reason !== last?.reason ? note(cap1(because(apart(w, s.reason)))) : '') +
+      dim(cap1(whyMore)) +
+      dim(cap1(endMore)) +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
       (said.trim() && (more ? dim('It said more:') : '') + textHtml(said.trim()))
   const [kind, came] = stepCame(s),
-    now = kind === 'runs' ? ' aria-current="step"' : last ? '' : ' class="later"'
+    now = kind === 'runs' && !cut ? ' aria-current="step"' : last ? '' : ' class="later"',
+    line = [!cut && came !== 'Done' && came + (why && ': ' + why), end, s.earlier && !began && 'It is not known when it began']
+      .filter(Boolean)
+      .join('. '),
+    wrong = (!cut && (kind === 'failed' || why)) || (end && w.status === 'failed') ? ' bad' : line ? '' : ' heard'
   return [
-    `${day && `<li class="day"><span class="at">${day}</span><div></div></li>`}<li${now}><span class="at">${began ? hm(began) : ''}</span><div><p class="sn">${e(name)}</p><p class="how${kind === 'failed' || why ? ' bad' : ''}">${e(came)}${why && '. ' + inline(why)}</p></div></li>`,
+    `${day && `<li class="day"><span class="at">${day}</span><div></div></li>`}<li${now}><span class="at">${began ? hm(began) : ''}</span><div><p class="sn">${e(name)}</p><p class="how${wrong}">${inline(line || came)}</p></div></li>`,
     inside && `<h4 class="hh">${e(name)}</h4>${inside}`,
   ]
 }
@@ -451,7 +494,7 @@ const stepRow = (w, s, more) => {
 const stepRows = (w, x, wrote) =>
   w.steps
     .filter((s) => x.status === 'running' || s.state !== 'pending' || s.attempts.length)
-    .map((s) => stepRow(x, s, s === wrote?.step ? wrote.more : undefined))
+    .map((s, i, L) => stepRow(x, s, s === wrote?.step ? wrote.more : undefined, i === L.length - 1 ? endOf(x) : undefined))
 
 // What stands below the steps of a change: its pull request, but not one of `prs`, which stand above it, nor any where there are none
 // given, and why the last result was not published.
@@ -477,8 +520,8 @@ const known = (info, w) => {
   return x
 }
 
-// Why the steps of a Work are not there, or what became of it: nothing where all is well.
-const stateOf = (X, info, w, x) => {
+// Why the steps of a Work are not there, what it waits for, or how it ended where no step of it began, `none`: nothing where all is well.
+const stateOf = (X, w, x, none) => {
   const button = ' <button data-older="again">Read again</button>'
   // What is known without the steps.
   const bare0 = dim(
@@ -497,10 +540,7 @@ const stateOf = (X, info, w, x) => {
   }
   if (w.failed) return bare0 + bad(`Its steps could not be read: ${w.failed}.`)
   const runs = w.steps.some((s) => s.state === 'running'),
-    // An end that no step tells: a Work that was cancelled, or failed after its steps, or is in no list any more.
-    ended =
-      !brokeAt(w) &&
-      [!['running', 'succeeded'].includes(x.status) && `${own(ENDED, x.status) || x.status}.`, endedBy(w)].filter(Boolean).join(' ')
+    ended = none && endOf(x).filter(Boolean).map(cap1).join('. ')
   return `${ended ? `<p class="${x.status === 'failed' ? 'bad' : 'd'}">${e(ended)}</p>` : ''}${x.stale ? `<p class="d">Its steps were read while it ran.${button}</p>` : dim(!runs && w.waiting && 'Waiting for ' + because(w.waiting))}`
 }
 
@@ -528,21 +568,23 @@ const chainHtml = (X, chain, prs) => {
             .filter(Boolean)
             .join(' · ')
   onDay = ''
-  const works = chain.map(({ info, w, x }) => {
+  // One timeline over all its Works: what is said of one and not of a step stands at the line too, where there are steps.
+  const works = chain.map(({ w, x }) => {
       const rows = w?.steps ? stepRows(w, x, wrote) : []
-      return [
-        (w?.steps ? `<ol class="timeline">${rows.map(([line]) => line).join('')}</ol>` : '') + stateOf(X, info, w, x),
-        rows.map((r) => r[1]),
-      ]
+      return [rows.map(([line]) => line).join(''), stateOf(X, w, x, !rows.length), rows.map((r) => r[1])]
     }),
+    stepped = works.some(([rows]) => rows),
+    went = works
+      .map(([rows, state]) => rows + (state && stepped ? `<li><span class="at"></span><div>${state}</div></li>` : state))
+      .join(''),
     [asked0, proof] = evidence(read, read.length < chain.length),
     details =
       dim(sums && 'The whole change: ' + sums) +
       (moreGoal && `<h4 class="hh">Why, the rest</h4>${textHtml(moreGoal)}`) +
-      works.flatMap(([, rest]) => rest).join('') +
+      works.flatMap(([, , rest]) => rest).join('') +
       proof
   return `<div class="behind">${about('Why', goal && textHtml(goal))}${about('What changed', changed && textHtml(changed))}${about(
     'How it went',
-    works.map(([html]) => html).join('') + unsaid(read, prs),
+    (stepped ? `<ol class="timeline">${went}</ol>` : went) + unsaid(read, prs),
   )}${asked0}${details && fold('details ' + first.id, '<h3>Details</h3>', `<div class="rest">${details}</div>`)}</div>`
 }

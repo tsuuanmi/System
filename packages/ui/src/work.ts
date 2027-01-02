@@ -99,6 +99,8 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
       tries: step.attempts.length,
       ...sumsOf(step, timeOf),
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
+      // When the first began, where that one is not among those below.
+      began: step.attempts.length > ATTEMPTS ? step.attempts[0]!.startedAt : undefined,
       attempts: step.attempts.slice(-ATTEMPTS).map((attempt) => {
         const { id, status, worker, model, reason, unavailable, usage, report, reading, summary, startedAt, endedAt } = attempt
         return {

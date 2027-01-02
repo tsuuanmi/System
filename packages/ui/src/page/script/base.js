@@ -42,11 +42,28 @@ const z = (o) => new Intl.DateTimeFormat('en-GB', o),
   },
   ago = (t) => lasts(clock() - new Date(t))
 
-// An ISO time or day in a text of the Host is said as every time and day of the page is, but not a day in a name or a path.
+// An ISO time or day in a text of the Host is said as every time and day of the page is, where it stands as a word of its own. It stays in a name, a
+// path, an address and a command, which are copied as they are: a command stands in backticks, or has an option such as `--since` before the date or right
+// after it.
+const ISO =
+    /(?<=^|[\s("'“[*–—])(?:(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))|(\d{4}-\d\d-\d\d))(?=$|[\s)"'”\]*,;:!?…–—]|\.(?!\w))/g,
+  OPTION = /(?:^|\s)--?[a-z]/i
 const times = (t) =>
   String(t)
-    .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)/g, (m) => (isNaN(new Date(m)) ? m : till(m)))
-    .replace(/(?<![\w./-])\d{4}-\d\d-\d\d(?![\w/-]|\.\w)/g, (m) => (isNaN(new Date(noon(m))) ? m : dayOf(m)))
+    .split(/(`[^`]*`)/)
+    .map((s, i) =>
+      i % 2
+        ? s
+        : s.replace(ISO, (m, at, day, from) => {
+            const before = s
+              .slice(0, from)
+              .split(/[,;:.]\s/)
+              .at(-1)
+            if (isNaN(new Date(at ?? noon(day))) || OPTION.test(before) || /^["']?\s+--?[a-z]/i.test(s.slice(from + m.length))) return m
+            return at ? till(at) : dayOf(day)
+          }),
+    )
+    .join('')
 
 const cap = (s) => {
   const m = /^(before|after)-(\d\d)-(\d\d)$/.exec(s || '')
