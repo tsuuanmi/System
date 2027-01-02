@@ -4,9 +4,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
@@ -597,6 +598,39 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   await other.turn(row, '03', '06')
   assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
+})
+
+test('a file named <topic>--<question>.yml gives its topic to the request and to the retry where the Workflow takes one, no other file does, and a request stored without one is sent and asked again as it was stored', async (t) => {
+  const h = harness(t)
+  for (const name of ['a', 'c']) rmSync(join(h.questions, `${name}.yml`))
+  const file = 'tides--springs.yml'
+  const task = { title: 'springs' }
+  writeFileSync(join(h.questions, file), 'title: springs\n')
+  const stored = { workflow: 'research', project: 'P', tier: 'standard', task }
+  mkdirSync(join(h.home, 'schedules'))
+  writeFileSync(h.state, JSON.stringify({ next: 0, at: declaration.at, nextAt: utc('03'), pending: { firing: 0, file, request: stored } }))
+  const row = await h.begin()
+  await h.end(row, 'w-1', 'failed')
+  await h.end(row, 'w-2', 'failed')
+  await h.turn(row, '03', '06')
+  await h.end(row, 'w-3', 'failed')
+  assert.deepEqual(h.submitted, [
+    { ...stored, key: 'schedule/nightly/0' },
+    { ...stored, key: 'schedule/nightly/0/retry' },
+    { ...stored, topic: 'tides', key: 'schedule/nightly/1' },
+    { ...stored, topic: 'tides', key: 'schedule/nightly/1/retry' },
+  ])
+
+  const other = harness(t)
+  const reviews = { ...declaration, name: 'reviews', workflow: 'review' }
+  other.ask('reviews')
+  const files = join(other.home, 'projects', 'P', 'schedules', 'reviews')
+  renameSync(join(files, 'a.yml'), join(files, file))
+  await other.turn(await other.begin([declaration, reviews]), '03', '06')
+  assert.deepEqual(other.submitted.map((params) => [params.key, params.task.title, 'topic' in params]).sort(), [
+    ['schedule/nightly/0', 'a', false],
+    ['schedule/reviews/0', 'reviews', false],
+  ])
 })
 
 test('a paused Schedule asks nothing, not even what waited, and taken up again it waits for its next time', async (t) => {
@@ -1640,7 +1674,9 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
   assert.deepEqual([h.submitted.length, again.status()[0]!.trouble], [1, undefined])
 })
 
-test('a real Host fires a due Schedule with its number of reports and reports its due times', { timeout: 300_000 }, async (t) => {
+test('a real Host fires a due Schedule with its number of reports, records the topic that the file gives, and reports its due times', {
+  timeout: 300_000,
+}, async (t) => {
   let child: ChildProcess | undefined
   // Registered before the removals of what the Host uses: hooks run in the order they were registered.
   t.after(async () => {
@@ -1652,21 +1688,24 @@ test('a real Host fires a due Schedule with its number of reports and reports it
       clearTimeout(late)
     }
   })
-  const { home, state } = site(t)
+  const { home } = site(t)
   const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
   t.after(() => rmSync(attempts, { recursive: true, force: true }))
   const at = '2199-01-01 00:00:00'
   mkdirSync(join(home, 'schedules'))
-  writeFileSync(state, JSON.stringify({ next: 0, at, nextAt: '2000-01-01T00:00:00.000Z' }))
+  const schedules = ['nightly', 'weekly'].map((name) => ({ name, project: 'P', workflow: 'research', at, reports: 1 }))
+  for (const { name } of schedules) writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2000-01-01T00:00:00.000Z' }))
   const question = `title: Scheduled research\ndecides: A course\nevidence: Pages\ngoal: 'FAKE {"mode":"text","text":"A report."}'\n`
   for (const name of ['a', 'c']) writeFileSync(join(home, 'projects', 'P', 'schedules', 'nightly', `${name}.yml`), question)
+  mkdirSync(join(home, 'projects', 'P', 'schedules', 'weekly'))
+  writeFileSync(join(home, 'projects', 'P', 'schedules', 'weekly', 'tides--springs.yml'), question)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   const account = { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['research.investigate', 'research.synthesis'] }
   const command = resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs')
   const rows = [
     { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
     { id: 'claude-code', config: { command, root: attempts, accounts: [account] } },
-    { id: 'schedule', config: { schedules: [{ name: 'nightly', project: 'P', workflow: 'research', at, reports: 1 }] } },
+    { id: 'schedule', config: { schedules } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(rows))
   child = spawn(process.execPath, [resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
@@ -1680,12 +1719,24 @@ test('a real Host fires a due Schedule with its number of reports and reports it
     once(child, 'exit', { signal: t.signal }).then(([code]) => assert.fail(`Host exited ${code}: ${stderr}`)),
   ])
   const ask = <N extends OperationName>(name: N, params: Input<N>) => call(socketPath(home), name, params)
-  let schedule: Result<'host.status'>['schedules'][number] | undefined
+  let fired: Result<'host.status'>['schedules'] = []
   // A Firing that is refused gives its reason, which ends the wait as well as a Work does.
-  for (const end = performance.now() + 120_000; !schedule?.last && !schedule?.reason && performance.now() < end; await delay(50))
-    schedule = (await ask('host.status', {})).schedules[0]
-  assert.ok(schedule?.last, `the due Schedule fires: ${JSON.stringify(schedule)} ${stderr}`)
-  const { steps } = await ask('work.show', { work: schedule.last.work })
+  for (
+    const end = performance.now() + 120_000;
+    !(fired.length && fired.every(({ last, reason }) => last ?? reason)) && performance.now() < end;
+    await delay(50)
+  )
+    fired = (await ask('host.status', {})).schedules
+  const works = fired.map(({ name, last }) => [name, last?.work ?? assert.fail(`the due Schedule fires: ${JSON.stringify(fired)} ${stderr}`)] as const)
+  const store = new DatabaseSync(join(home, 'state.sqlite'), { readOnly: true })
+  const record = store.prepare('SELECT value FROM u_system_work_work WHERE key = ?')
+  const topics = works.map(([name, work]) => [name, JSON.parse(String(record.get(work)!.value)).events[0].topic])
+  store.close()
+  assert.deepEqual(topics, [
+    ['nightly', undefined],
+    ['weekly', 'tides'],
+  ])
+  const { steps } = await ask('work.show', { work: works[0]![1] })
   assert.equal(steps.filter((step) => step.id.endsWith('.report')).length, 1, 'the Firing asks for the number of its settings')
   const { dueTimes } = await ask('work.report', { since: '1999-12-31', until: '2000-01-02' })
   assert.deepEqual(

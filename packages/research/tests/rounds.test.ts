@@ -586,11 +586,12 @@ test('a Work asked by hand joins the open round or opens one, one of a Schedule 
   const failed = s.other('mine', '2026-12-31T01:00:00.000Z', 'failed', 'By hand', 'x\nTHIS QUESTION SERVES P3.\n')
   s.other('schedule/tables/1', '2026-12-31T02:00:00.000Z', 'failed', 'Asked again')
   const scheduled = s.other('schedule/tables/1/retry', '2026-12-31T02:01:00.000Z', 'running', 'Asked again', 'THIS QUESTION SERVES P9.')
-  s.put('schedules/weekly/tables--springs.yml', { title: 'Springs' })
-  s.put('schedules/weekly/tables--broken.yml', 'title: [')
-  s.put('schedules/weekly/other--neaps.yml', { title: 'Neaps' })
+  // Two Questions of one Schedule with one title: the topic of the Work tells them apart.
+  for (const topic of ['tables', 'other']) s.put(`schedules/weekly/${topic}--springs.yml`, { title: 'Springs' })
   const springs = s.other('schedule/weekly/0', '2026-12-31T03:00:00.000Z', 'running', 'Springs')
-  s.other('schedule/weekly/1', '2026-12-31T03:00:01.000Z', 'running', 'Neaps')
+  s.rows.at(-1)!.topic = 'tables'
+  s.other('schedule/weekly/1', '2026-12-31T03:00:01.000Z', 'running', 'Springs')
+  s.rows.at(-1)!.topic = 'other'
   assert.equal(await s.look(), undefined)
   const joined = (title: string, more: Partial<Asked>) => ({ point: null, title, goal: `Goal of ${title}`, by: 'schedule', status: 'running', ...more })
   assert.deepEqual(

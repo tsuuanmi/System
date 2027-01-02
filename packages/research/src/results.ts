@@ -407,7 +407,7 @@ export function topicResults(works: readonly Work[]): TopicResults {
   return projects
 }
 
-/** A result as the rounds of a Topic look for it, newest first. `scheduled`: a Schedule asked for it. The title is told of these alone, which no topic names. */
+/** A result as the rounds of a Topic look for it, newest first. `scheduled`: a Schedule asked for it. */
 export interface Row {
   work: string
   key: string
@@ -415,20 +415,16 @@ export interface Row {
   scheduled: boolean
   status: string
   admittedAt: string
-  title?: string
 }
-/** The results of a Project, which `research.list` has too. `titleOf` gives the title of a Work. */
-export async function rowsOf(works: readonly Work[], project: string, titleOf: (work: Work) => Promise<string | undefined>): Promise<Row[]> {
-  const rows: Row[] = []
-  for (const work of works.filter((one) => one.view.project === project && one.view.replay === undefined && isResult(one)).sort(newestFirst)) {
+/** The results of a Project, which `research.list` has too. */
+export function rowsOf(works: readonly Work[], project: string): Row[] {
+  const found = works.filter((one) => one.view.project === project && one.view.replay === undefined && isResult(one))
+  return found.sort(newestFirst).map((work) => {
     const key = admission(work)?.key ?? ''
     const topic = topicOf(work)
-    const scheduled = scheduleKey({ key }) !== null
-    const title = scheduled ? await titleOf(work) : undefined
     const { id, status, admittedAt } = work.view
-    rows.push({ work: id, key, ...(topic === undefined ? {} : { topic }), scheduled, status, admittedAt, ...(title === undefined ? {} : { title }) })
-  }
-  return rows
+    return { work: id, key, ...(topic === undefined ? {} : { topic }), scheduled: scheduleKey({ key }) !== null, status, admittedAt }
+  })
 }
 
 export async function listResearch(

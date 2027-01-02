@@ -117,7 +117,8 @@ function work(
     result = 'full',
     version = 10,
     replay,
-  }: { key?: string; workflow?: string; status?: string; project?: string; result?: string; version?: number; replay?: string } = {},
+    topic,
+  }: { key?: string; workflow?: string; status?: string; project?: string; result?: string; version?: number; replay?: string; topic?: string } = {},
 ): Work {
   const time = `2026-12-01T10:${String(at).padStart(2, '0')}:00.000Z`
   const attempts = (worker: string) => [
@@ -145,6 +146,7 @@ function work(
         type: 'admitted',
         key,
         ...(replay === undefined ? {} : { replay }),
+        ...(topic === undefined ? {} : { topic }),
         workflow: {
           task: {},
           steps: [
@@ -601,20 +603,20 @@ test('a passage has in the result the state that the citation check gave it, wha
   ])
 })
 
-test('the rounds of a Topic get the results of a Project newest first, each with its key, its topic and whether a Schedule asked, and the title only of those', async () => {
+test('the rounds of a Topic get the results of a Project newest first, each with its key, its topic and whether a Schedule asked', async () => {
   const works = [
     work('hand', 1, { key: 'mine' }),
     work('asked', 2, { key: 'reports/garden/soil--which-lime.yml/ab', status: 'running' }),
-    work('due', 3, { key: 'schedule/daily/7/retry', status: 'failed' }),
+    work('due', 3, { key: 'schedule/daily/7/retry', topic: 'tides', status: 'failed' }),
     work('ideas', 4, { workflow: 'brainstorm', key: 'schedule/ideas/1' }),
     work('idea', 5, { workflow: 'brainstorm' }),
     work('again', 6, { replay: 'cheap' }),
     work('there', 7, { project: 'shop' }),
   ]
   const at = (minute: number) => `2026-12-01T10:0${minute}:00.000Z`
-  assert.deepEqual(await rowsOf(works, 'garden', async ({ view }) => `Title of ${view.id}`), [
-    { work: 'ideas', key: 'schedule/ideas/1', topic: 'ideas', scheduled: true, status: 'succeeded', admittedAt: at(4), title: 'Title of ideas' },
-    { work: 'due', key: 'schedule/daily/7/retry', topic: 'daily', scheduled: true, status: 'failed', admittedAt: at(3), title: 'Title of due' },
+  assert.deepEqual(rowsOf(works, 'garden'), [
+    { work: 'ideas', key: 'schedule/ideas/1', topic: 'ideas', scheduled: true, status: 'succeeded', admittedAt: at(4) },
+    { work: 'due', key: 'schedule/daily/7/retry', topic: 'tides', scheduled: true, status: 'failed', admittedAt: at(3) },
     { work: 'asked', key: 'reports/garden/soil--which-lime.yml/ab', topic: 'soil', scheduled: false, status: 'running', admittedAt: at(2) },
     { work: 'hand', key: 'mine', scheduled: false, status: 'succeeded', admittedAt: at(1) },
   ])

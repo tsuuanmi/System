@@ -24,6 +24,10 @@ const time = z
   // `Date.parse` reads 30 February as 2 March.
   .refine((value) => new Date(value.slice(0, 10)).toISOString().startsWith(value.slice(0, 10)), 'not a time: its month does not have that day')
 
+/** The Workflows whose Works answer, read or sort what a topic asks: the others take no `topic`. */
+export const TOPICAL: readonly string[] = ['research', 'investigate', 'brainstorm']
+export const topical = `${TOPICAL.slice(0, -1).join(', ')} and ${TOPICAL.at(-1)}`
+
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
 export type GitTree = z.infer<typeof gitTree>
@@ -1181,7 +1185,7 @@ export const operations = {
           .max(100)
           .optional()
           .describe(
-            'The topic that the Work is for, in place of item: a lower-case slug, only for research, investigate and brainstorm. project.list shows those of a Project: use one that fits. Only of a research is it part of the request, and there it goes before a topic that the key names.',
+            `The topic that the Work is for, in place of item: a lower-case slug, only for ${topical}. project.list shows those of a Project: use one that fits. Only of a research is it part of the request, and there it goes before a topic that the key names.`,
           ),
         ref: z
           .string()

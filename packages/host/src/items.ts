@@ -3,7 +3,7 @@
  * its Project or a topic. Each request of a client to submit a Work is held to it here, of this machine and of another
  * one; a Schedule asks the work service itself and is not.
  */
-import { ApiError, operations, projectName, type Handlers, type Params } from '@system/api'
+import { ApiError, operations, projectName, TOPICAL, topical, type Handlers, type Params } from '@system/api'
 import type { WorkLists } from '@system/research/flow'
 import type { Client, WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
@@ -131,9 +131,6 @@ export function asking(home: string, root: string, work: Pick<WorkService, 'fact
   }
 }
 
-/** The Workflows whose Works answer, read or sort what a topic asks. */
-const TOPICAL: readonly string[] = ['research', 'investigate', 'brainstorm']
-const topical = `${TOPICAL.slice(0, -1).join(', ')} and ${TOPICAL.at(-1)}`
 /** The most items that a refusal names. */
 const NAMED = 20
 

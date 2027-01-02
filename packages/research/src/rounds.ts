@@ -7,10 +7,9 @@
  * and approved (`words.ts`), and ends with the first outlines of a direction (`outlines.ts`).
  * Its caller gives it the Works. It reads and writes files in turn, so it runs in a thread of its own (`turn.ts`).
  */
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Result } from '@system/api'
-import { topicIn } from '@system/api/questions'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, isMap, MOST_FILE, parsed, read, refused, whyOf, ymls } from './files.ts'
@@ -377,47 +376,17 @@ interface Topic {
   word: Word | undefined
 }
 
-/** The titles of the Questions that the Schedules of a Project ask for the Topic. A file that cannot be read has none: it stops no round. */
-function scheduledTitles(projects: string, project: string, topic: string): Set<string> {
-  const titles = new Set<string>()
-  const quietly = (run: () => void) => {
-    try {
-      run()
-    } catch {
-      /* the Schedule tells of its files */
-    }
-  }
-  quietly(() => {
-    const schedules = below(join(projects, project), 'schedules')
-    for (const name of schedules === undefined ? [] : readdirSync(schedules))
-      quietly(() => {
-        const directory = below(schedules!, name, projects)
-        for (const file of ymls(directory).filter((one) => topicIn(one) === topic))
-          quietly(() => {
-            const { value } = parsed(read(join(directory!, file), '')!.bytes.toString(), '')
-            // The records give a title cut to this length.
-            if (isMap(value) && typeof value.title === 'string') titles.add(value.title.slice(0, 200))
-          })
-      })
-  })
-  return titles
-}
-
-/** The results of a Project under one of its Topics: those that name it, and those of a Schedule whose Question is one of it. */
-async function rowsUnder(projects: string, project: string, topic: string, host: Host): Promise<Row[]> {
-  const titles = scheduledTitles(projects, project, topic)
-  return (await host.results(project)).filter((row) => row.topic === topic || (row.title !== undefined && titles.has(row.title)))
-}
+/** The results of a Project that are of one of its Topics. */
+const rowsUnder = async (project: string, topic: string, host: Host) => (await host.results(project)).filter((row) => row.topic === topic)
 /** The results under the Topic, and under those that its outline was made from. Newest first. */
-async function resultsUnder({ project, topic, projects, outline }: Topic, host: Host): Promise<Row[]> {
+async function resultsUnder({ project, topic, outline }: Topic, host: Host): Promise<Row[]> {
   const from = listOf(outline.from, 'from', (one, nth) => {
     const named = elsewhere(needed(one, nth))
     if (!named) throw refused(`${nth} names no Topic`)
     return named
   })
   const found = new Map<string, Row>()
-  for (const { where, name } of [{ where: project, name: topic }, ...from])
-    for (const row of await rowsUnder(projects, where, name, host)) found.set(row.work, row)
+  for (const { where, name } of [{ where: project, name: topic }, ...from]) for (const row of await rowsUnder(where, name, host)) found.set(row.work, row)
   return [...found.values()].sort((a, b) => Date.parse(b.admittedAt) - Date.parse(a.admittedAt))
 }
 
@@ -930,7 +899,7 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
         const projects = join(directory, '..')
         const reader = {
           page: (where: string, topic: string) => presentPage(projects, where, topic),
-          rows: (where: string, topic: string) => rowsUnder(projects, where, topic, host),
+          rows: (where: string, topic: string) => rowsUnder(where, topic, host),
         }
         for (const [direction, why] of await outlineDirections({ home, project, projects, research, host, reader }))
           stands.set(standsKey(project, direction), why)

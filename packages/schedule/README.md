@@ -6,7 +6,7 @@ covers: [packages/schedule/src/declaration.ts, packages/schedule/src/calendar.ts
 
 ## How it works
 
-At a due time the Schedule takes the [Question](docs/a-firing.md#questions) after the last admitted one, writes the request into its state file, submits it, and writes the answer: a Firing. A Work that failed is asked once more, at once.
+At a due time the Schedule takes the [Question](docs/a-firing.md#questions) after the last admitted one, writes the request, with the [Topic that the file names](../api/docs/schedules.md#change-a-question), into its state file, submits it, and writes the answer: a Firing. A Work that failed is asked once more, at once.
 
 ## Contract
 
