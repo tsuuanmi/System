@@ -40,7 +40,7 @@ The **Coordinator** acts on the Host's machine, the **operator** on the device. 
          - { name: laptop, mode: submit, token: '<the line sha256:…>', until: <YYYY-MM-DD> }
    ```
 
-   `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day it holds, in the Host's time zone: choose one month ahead. `works: <n>` limits the unfinished Works of a device that submits; the default is [the Host's](../../packages/host/docs/other-machines.md), 3.
+   `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day it holds, in the Host's time zone: choose one month ahead. What the device still has open after it, a wait or a subscription, ends within seconds and tells nothing more. `works: <n>` limits the unfinished Works of a device that submits; the default is [the Host's](../../packages/host/docs/other-machines.md), 3.
 
    **Only when the operator says so**, `notes` names the Projects whose notes a device with `submit` reads and adds to, and of whose work lists it is told the [questions to the operator and the answers](coordinator-notes.md#from-another-device), and whose goals it is told and sets on items:
 

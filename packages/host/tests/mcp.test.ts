@@ -476,9 +476,16 @@ test('a session that subscribed is told once of each Work that ended and each qu
       }),
     ),
   )
+  // The settings cannot be read while all of it happens: the Host refuses the device, and its subscriptions stay.
+  writeFileSync(join(home, 'cordis.patch.yml'), '[')
+  const told = (method: string) => (one: (typeof subscriptions)[number]) =>
+    one.stream.messages().some((message) => message.method === `notifications/events/${method}`)
+  const refused = subscriptions.filter(({ what }) => what.startsWith('HTTP, laptop'))
+  await until(() => refused.every(told('error')), 'the streams of the device tell that the Host refuses')
   for (const work of [a, b, c]) await own('work.cancel', { work })
   await answer('garden', 'hose')
   await answer('orchard', 'quince')
+  write(worker)
   /** A Work that runs ends only once its Worker stopped, so the order is not the one of the cancels. */
   const byId = (events: any[]) => events.toSorted((one, other) => (idOf(one) < idOf(other) ? -1 : 1))
   const pushed = (stream: Stream) =>

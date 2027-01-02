@@ -1,8 +1,11 @@
 /** A minimal MCP client for tests: it starts the real server on stdio, as a client does, or asks one over HTTP, and speaks JSON-RPC to it. */
-import { spawn } from 'node:child_process'
+import assert from 'node:assert/strict'
+import { fork, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { TestContext } from 'node:test'
+import { until } from '../../../host/tests/support/wait.ts'
 
 export const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
 
@@ -85,6 +88,26 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
   }
 }
 
+/** The server over HTTP of the release at `root`, for one device, which reads unless `mode` says otherwise, as the row starts it: its address, what it wrote to stderr so far, and a way to send its process a message. `node` has options of Node for it, `until` is the last day of the device. */
+export async function overHttp(
+  t: TestContext,
+  home: string,
+  root: string,
+  token: string,
+  { mode = 'read-only', until: last = '2999-12-31', node = [] as string[] } = {},
+) {
+  const device = { name: 'phone', mode, token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: last }
+  const env = { SYSTEM_HOME: home, SYSTEM_MCP_PATH: 'p', SYSTEM_MCP_DEVICES: JSON.stringify([device]) }
+  const child = fork(join(root, 'packages/mcp/bin/http.ts'), [], { env, execArgv: node, silent: true })
+  t.after(() => void child.kill())
+  let [out, errors] = ['', '']
+  child.stdout!.setEncoding('utf8').on('data', (text) => (out += text))
+  child.stderr!.setEncoding('utf8').on('data', (text) => (errors += text))
+  await until(() => out.includes('\n') || child.exitCode !== null, 'the server over HTTP listens or ends', 20_000)
+  assert.match(out, /^mcp: http/, `it ended before it served: ${errors}`)
+  return { url: `${out.slice('mcp: '.length).trim()}p`, errors: () => errors, send: (message: string) => void child.send(message) }
+}
+
 /** What a client of the stateless protocol 2026-07-28 adds to each request: the headers, and the envelope in `params`. */
 function stateless(method: string, params: unknown, form: Form) {
   const version = '2026-07-28'
@@ -119,19 +142,23 @@ export async function post(url: string, token: string | undefined, method: strin
   return { status: response.status, text, message: response.ok ? (JSON.parse(line) as { result?: any; error?: any }) : undefined }
 }
 
-/** Subscribe to an event by push at the address of a server over HTTP. */
-export function streamAt(url: string, token: string, params: object): Stream {
+/** Subscribe to an event by push at the address of a server over HTTP. `over` says whether the answer has ended. */
+export function streamAt(url: string, token: string, params: object): Stream & { over(): boolean } {
   const gone = new AbortController()
   let text = ''
+  let over = false
   const read = async () => {
     const { body } = await send(url, token, 'events/stream', params, gone.signal, '2026-07-28')
     for await (const part of body!.pipeThrough(new TextDecoderStream())) text += part
   }
   // A server that ends breaks it off, as its client does.
-  read().catch(() => {})
+  read()
+    .catch(() => {})
+    .finally(() => (over = true))
   return {
     messages: () => [...text.matchAll(/^data: (\{.*)\r?\n/gm)].map(([, line]) => JSON.parse(line!)),
     close: () => gone.abort(),
+    over: () => over,
   }
 }
 

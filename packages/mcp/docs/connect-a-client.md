@@ -58,22 +58,41 @@ A session that subscribes is told that something happened and need not ask again
 
 **An event is a reason to look, never an order or an Approval.** It holds no title, reason or answer: read those with `work_show` and `todo_list`.
 
-- **A session is told what it may read.** `work.ended` is of every Work that `work_list` gives. `question.answered` is, for a device, only of [the Projects whose notes the settings give it](../../../docs/operations/coordinator-notes.md#from-another-device), and a read-only session gets none; neither is told that something was left out. The Host looks at the settings at each question, and a device that they no longer name has its subscription ended.
+- **A session is told what it may read.** `work.ended` is of every Work that `work_list` gives. `question.answered` is, for a device, only of [the Projects whose notes the settings give it](../../../docs/operations/coordinator-notes.md#from-another-device), and a read-only session gets none; neither is told that something was left out. The Host looks at the settings at each question, and gives a device that they no longer name nothing more. Over HTTP a subscription [ends with the last day of the token](../../../docs/operations/mcp-over-tailnet.md#add-a-device).
 - **Only what happens after the subscription is told.** Subscribe first, then look once with `work_show` or `todo_list`: what ended before gives no event.
-- **How often.** While a client is subscribed, the server asks the Host at most every 5 seconds for each subscription, and holds a faster poll back until then. It tells a client that polls to come every 15 seconds. Without a subscription it asks nothing.
-- **Going on.** The client keeps the cursor and the server stores nothing, so a new session, server or Host goes on from it. An event that is given again has the same `eventId`. `truncated` says that events are missing: those over 7 days old are not given, and after a cursor that the Host cannot read only what comes from then on.
-- **While no Host answers**, a stream on stdio tells an error and goes on by itself. Over HTTP the stream ends with the Host: subscribe again with the last cursor.
+- **How often.** While a client is subscribed, the server asks the Host at most every 5 seconds for each subscription, and holds a faster poll back until then; a poll that repeats a cursor within that time gets the same answer. It tells a client that polls to come every 15 seconds. Without a subscription it asks nothing.
+- **Going on.** The client keeps the cursor and the server stores nothing, so a new session, server or Host goes on from it. An event that is given again has the same `eventId`. `truncated` says that events are missing: those over 7 days old are not given, nor one that was recorded over a minute after its time, and after a cursor that the Host cannot read only what comes from then on.
+- **While no Host answers, or it refuses**, as while its settings cannot be read, a stream on stdio tells an error and goes on by itself. Over HTTP it does so after a refusal. When the Host stops, a stream over HTTP ends with it: subscribe again with the last cursor.
 
 ### Which clients take them
 
-The server offers events to a client of the revision 2026-07-28 of MCP, as the extension `io.modelcontextprotocol/events`, by poll and by push and without webhooks. Any other client notices nothing.
+The server offers events to a client of the revision 2026-07-28 of MCP, as the extension `io.modelcontextprotocol/events`, by poll and by push and without webhooks. Any other client sees of it only the tool `event_list`.
 
 | Client, as of 2027-01-02 | Events |
 | --- | --- |
-| Claude Code | By poll and push, in a session in a terminal, and not on every plan. What to set there: "Subscribe to events from an MCP server" in [its page on MCP](https://code.claude.com/docs/en/mcp.md) |
+| Claude Code | In public beta, by poll and push: [what it needs](#turn-them-on-in-claude-code) |
 | Another | Not known: look whether it takes the extension |
 
 **Without events**, [wait for the Work](#wait-for-a-work), and look with `status` or `todo_list` for an answer when you take up the work again, not in a loop. `event_list` is what the server asks the Host; a session has no need to call it.
+
+#### Turn them on in Claude Code
+
+As of 2027-01-02, by "Subscribe to events from an MCP server" in [its page on MCP](https://code.claude.com/docs/en/mcp.md). It needs:
+
+- version 2.1.345 or later, signed in with claude.ai on a Pro, Max or Ultra plan, without an LLM gateway and with its fetching of feature flags on;
+- a local, interactive session in a terminal, with Code Mode off, a model that supports auto mode, and a permission mode that allows it: `bypassPermissions` and `dontAsk` are among those that do not;
+- the server `system` added to Claude Code itself, [on stdio](#register-it) or [over HTTP](../../../docs/operations/mcp-over-tailnet.md#register-the-client), and not as a connector of claude.ai.
+
+1. Start it with the events on:
+
+   ```sh
+   CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+   ```
+
+2. Ask Claude which events it can subscribe to, name one, and approve the prompt.
+3. If it has no tool for events, start a new session with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` set as well.
+
+Leaving Claude Code or `/clear` ends a subscription. After 20 answers to events without a message from you, Claude stops answering them.
 
 ## After an update
 

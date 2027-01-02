@@ -59,7 +59,7 @@ test('a cursor gives each Work that ended since once, with only its IDs, its sta
   assert.throws(() => ask({ kind: 'question.answered', work: 'a' }, NOW), /only an event work.ended/)
 })
 
-test('pages lose and repeat nothing, also of one moment, and neither does an end that is recorded up to a minute late or while the clock went back', () => {
+test('pages lose and repeat nothing, also of one moment, and neither does an end that is recorded up to a minute late or while the clock went back; one that is recorded later is told to be missing, once', () => {
   const { ask, end } = site()
   const start = ask({}, NOW).cursor
   const all = Array.from({ length: 7 }, (_, n) => `w${n}`)
@@ -80,7 +80,12 @@ test('pages lose and repeat nothing, also of one moment, and neither does an end
   end('back', NOW - 26_000)
   const back = ask({ after: late.cursor }, NOW - 25_000)
   assert.deepEqual([ids(back), back.truncated], [['back'], false])
-  assert.deepEqual(ids(ask({ after: back.cursor }, NOW + 5000)), [])
+  const next = ask({ after: back.cursor }, NOW + 5000)
+  assert.deepEqual([ids(next), next.truncated], [[], false])
+  end('later', NOW - 2 * MINUTE)
+  const missed = ask({ after: next.cursor }, NOW + 6000)
+  assert.deepEqual([ids(missed), missed.truncated], [[], true])
+  assert.equal(ask({ after: missed.cursor }, NOW + 7000).truncated, false)
 })
 
 test('what is over 7 days old is not given but told to be missing, once; so it is after a cursor that cannot be read or lies ahead', () => {

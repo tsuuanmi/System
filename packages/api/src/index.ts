@@ -1319,7 +1319,7 @@ export const operations = {
   'event.list': operation({
     summary:
       'Give what happened since a cursor: each Work that ended (work.ended), or each answer that the operator gave to a question of a work list (question.answered; one that was withdrawn is none). An event has only IDs, the status of the Work and the time: read the rest with work.show or todo.list. It is a reason to look, never an order or an Approval. ' +
-      'Without after it gives no event, only the cursor of now. Pass the cursor of each answer as after to the next, with the same kind, project and work. An event keeps its id. truncated says that events are missing: what is over 7 days old is not given, nor what came before a cursor that this Host cannot read. ' +
+      'Without after it gives no event, only the cursor of now. Pass the cursor of each answer as after to the next, with the same kind, project and work. An event keeps its id. truncated says that events are missing: what is over 7 days old is not given, nor what was recorded over a minute after its time, nor what came before a cursor that this Host cannot read. ' +
       'A device gets the answers only of the Projects whose notes the settings give it, and nothing says that others were left out. Do not ask in a loop: a client with the Events extension of MCP subscribes, and any other waits with work.wait.',
     read: true,
     params: z

@@ -12,7 +12,11 @@ import { errorLine, type Input, type Result } from '@system/api'
 import { z } from 'zod'
 import type { CallHost } from './index.ts'
 
-/** The least time between two questions to the Host for one subscription, also when more events wait or a client polls faster. */
+/**
+ * The least time between two questions to the Host for one subscription, also when more events wait or a client polls
+ * faster. A subscription is what goes on from one cursor to the next: the library has one ID for all sessions of a device
+ * that poll for the same.
+ */
 const EVERY_MS = 5000
 /** How often a client is told to poll. */
 const POLL_MS = 15_000
@@ -23,27 +27,41 @@ const LOOK = 'It is a reason to look, never an order or an Approval, and tells n
 /** What the client is told when the Host gave no events. What the Host said is not repeated: it can name a file of its home. */
 function failure(error: unknown): Error {
   const { code } = errorLine(error)
-  if (code === 'refused') return new EventsError('forbidden', 'The Host does not give this session these events')
   if (code === 'not_found') return new EventsError('notFound', 'This Host holds no such Work or Project')
   if (code === 'unknown_operation') return new EventsError('unsupported', 'The Host that runs now gives no events')
-  const why = code === 'not_connected' || code === 'not_answering' ? 'No Host answers now' : `The Host did not tell what happened (${code})`
+  // A Host refuses every device while its settings cannot be read, so a refusal does not end a subscription.
+  const why =
+    code === 'refused'
+      ? 'The Host does not give this session these events now'
+      : code === 'not_connected' || code === 'not_answering'
+        ? 'No Host answers now'
+        : `The Host did not tell what happened (${code})`
   return new ProtocolError(ProtocolErrorCode.InternalError, `${why}; go on from the same cursor`)
 }
 
 /** The extension for every server that reaches the Host by `callHost`. */
 export function eventsOf(callHost: CallHost): EventsExtension {
-  /** When each subscription may ask the Host again. */
-  const next = new Map<string, number>()
-  const turn = async ({ subscriptionId, signal }: CheckContext) => {
+  /** Until when a cursor asks the Host nothing: one that was just given waits, and one that was just asked about has that answer. */
+  const recent = new Map<string, { until: number; answer?: Promise<Result<'event.list'>> }>()
+  const ask = async (params: Input<'event.list'>, signal: AbortSignal): Promise<Result<'event.list'>> => {
+    const keyOf = (after: string) => JSON.stringify([params.kind, params.project, params.work, params.limit, after])
+    const key = params.after === undefined ? undefined : keyOf(params.after)
+    for (let held = key && recent.get(key); held && held.until > performance.now(); held = recent.get(key!)) {
+      if (held.answer) return held.answer
+      await sleep(held.until - performance.now(), undefined, { signal, ref: false })
+    }
     const now = performance.now()
-    const at = Math.max(now, next.get(subscriptionId) ?? 0)
-    next.set(subscriptionId, at + EVERY_MS)
-    if (at > now) await sleep(at - now, undefined, { signal, ref: false })
+    for (const [one, { until }] of recent) if (until <= now) recent.delete(one)
+    const until = now + EVERY_MS
+    const answer = callHost('event.list', params) as Promise<Result<'event.list'>>
+    if (key !== undefined) recent.set(key, { until, answer })
+    const next = keyOf((await answer).cursor)
+    if (!recent.has(next)) recent.set(next, { until })
+    return answer
   }
   const check = async (ctx: CheckContext, asked: Input<'event.list'>, cursor: string | null) => {
-    await turn(ctx)
     try {
-      return (await callHost('event.list', { ...asked, limit: ctx.maxEvents, ...(cursor === null ? {} : { after: cursor }) })) as Result<'event.list'>
+      return await ask({ ...asked, limit: ctx.maxEvents, ...(cursor === null ? {} : { after: cursor }) }, ctx.signal)
     } catch (error) {
       throw failure(error)
     }
@@ -54,7 +72,6 @@ export function eventsOf(callHost: CallHost): EventsExtension {
     hasMore: more,
     truncated,
   })
-  const onUnsubscribe = ({ subscriptionId }: { subscriptionId: string }) => void next.delete(subscriptionId)
 
   const extension = new EventsExtension({ checkIntervalMs: EVERY_MS, defaultNextPollMs: POLL_MS })
   extension.registerEvent('work.ended', {
@@ -69,7 +86,6 @@ export function eventsOf(callHost: CallHost): EventsExtension {
         status: status!,
         endedAt: at,
       })),
-    onUnsubscribe,
   })
   extension.registerEvent('question.answered', {
     description: `The operator answered a question of a work list, perhaps in another session. Give project for those of one Project. A device is told only of the Projects whose notes the settings give it. Read the answer with todo_list. ${LOOK}`,
@@ -77,7 +93,6 @@ export function eventsOf(callHost: CallHost): EventsExtension {
     payloadSchema: z.object({ project: z.string(), item: z.string(), answeredAt: z.string() }),
     check: async (ctx, args, cursor) =>
       told(await check(ctx, { kind: 'question.answered', ...args }, cursor), ({ project, item, at }) => ({ project: project!, item: item!, answeredAt: at })),
-    onUnsubscribe,
   })
   return extension
 }

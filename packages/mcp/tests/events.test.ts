@@ -4,28 +4,40 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError } from '@system/api'
+import { ApiError, readOnlySession } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { until } from '../../host/tests/support/wait.ts'
-import { connect, ENTRY } from './support/client.ts'
+import { connect, ENTRY, overHttp, post, streamAt } from './support/client.ts'
 
 const AT = '2026-12-19T00:00:00.000Z'
 const ENDED = { kind: 'work.ended' }
 
-/** A Host whose cursor is how many events the client was given, or `lost` for one that is too old. Each of its events has more than an event may hold. */
+/** A Host whose cursor is how many events the client was given, or `lost` for one that is too old, and whose Works run until `ended` names them. It answers any device, as for one that the row `machines` names, and after `hold`. Each of its events has more than an event may hold. */
 async function site(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-events-'))
   const reached: { name: string; params: any; machine?: string | undefined; at: number }[] = []
-  const state = { events: [] as object[], refusal: undefined as ApiError | undefined }
+  const state = {
+    events: [] as { id: string; [field: string]: unknown }[],
+    refusal: undefined as ApiError | undefined,
+    ended: [] as string[],
+    hold: undefined as Promise<void> | undefined,
+  }
   const start = () =>
     serve(socketPath(home), async (name, params: any, _signal, machine) => {
       reached.push({ name, params, machine, at: performance.now() })
       if (state.refusal) throw state.refusal
+      await state.hold
+      if (name === 'work.wait') return { id: params.work, status: state.ended.includes(params.work) ? 'succeeded' : 'running' }
       if (name !== 'event.list') return { works: [] }
       const from = params.after === undefined || params.after === 'lost' ? state.events.length : Number(params.after)
       const events = state.events.slice(from, from + params.limit)
       const to = from + events.length
-      return { events, cursor: `${to}`, more: to < state.events.length, truncated: params.after === 'lost' }
+      return {
+        events: events.filter(({ id }) => id.startsWith(params.kind)),
+        cursor: `${to}`,
+        more: to < state.events.length,
+        truncated: params.after === 'lost',
+      }
     })
   let served: Awaited<ReturnType<typeof serve>> | undefined = await start()
   const stop = async () => {
@@ -84,8 +96,9 @@ test('the two kinds of event are listed with poll and push and no webhook, a cli
   const before = asked().length
   await new Promise((done) => setTimeout(done, 6000))
   assert.equal(asked().length, before, 'a subscription that ended asks no more')
+  assert.equal(asked('w-x').length, 2, 'the same question at once is one')
   for (const times of [asked(), asked('w-x')]) {
-    assert.ok(times.length >= 3, `${times.length} questions`)
+    assert.ok(times.length >= 2, `${times.length} questions`)
     for (const [n, at] of times.slice(1).entries()) assert.ok(at - times[n]! >= 4900, `asked again after ${at - times[n]!} ms`)
   }
   assert.deepEqual(
@@ -118,7 +131,7 @@ test('an event holds no more than its IDs, the status and the time though the Ho
   const methods = () => pushed.messages().map(({ method }) => method?.split('/').at(-1))
   await until(() => methods().includes('event'), 'what happened meanwhile')
   await stop()
-  const none = (await c.rpc('events/poll', { name: 'work.ended', cursor })).error
+  const none = (await c.rpc('events/poll', { name: 'work.ended', arguments: { work: 'w-1' }, cursor })).error
   assert.deepEqual(none, { code: -32603, message: 'No Host answers now; go on from the same cursor' })
   await until(() => methods().includes('error'), 'the client is told that no Host answers', 20_000)
   end('w-2')
@@ -133,7 +146,7 @@ test('an event holds no more than its IDs, the status and the time though the Ho
   assert.deepEqual(reached.filter(({ params }) => params.after === '1').at(-1)!.params, { ...ENDED, limit: 100, after: '1' })
 })
 
-test('a refusal of the Host ends the subscription without its words, an argument that the event does not take never reaches it, and a Host that knows no events is told as that', {
+test('a refusal of the Host is told without its words and the stream goes on once the Host answers again, a Work that is not there ends it, an argument that the event does not take never reaches it, and a Host that knows no events is told as that', {
   timeout: 120_000,
 }, async (t) => {
   const { home, reached, state } = await site(t)
@@ -148,9 +161,14 @@ test('a refusal of the Host ends the subscription without its words, an argument
   await until(() => pushed.messages().length > 0, 'the stream is active')
   assert.deepEqual([reached[0]!.machine, reached[0]!.params], ['laptop-1', { kind: 'question.answered', project: 'garden', limit: 100 }])
   state.refusal = new ApiError('refused', `the settings in ${home} do not list laptop-1`)
-  await until(() => pushed.messages().some(({ result }) => result), 'the stream ends', 20_000)
-  const last = pushed.messages().find(({ method }) => method === 'notifications/events/terminated')!
-  assert.deepEqual(last.params.error, { code: -32024, message: 'The Host does not give this session these events' })
+  const last = (method: string) => pushed.messages().find((one) => one.method === `notifications/events/${method}`)?.params
+  const refusal = { code: -32603, message: 'The Host does not give this session these events now; go on from the same cursor' }
+  assert.deepEqual((await until(() => last('error'), 'the refusal is told', 20_000)).error, refusal)
+  state.refusal = undefined
+  state.events.push({ id: 'question.answered/garden/hose/2', at: AT, project: 'garden', item: 'hose' })
+  assert.deepEqual((await until(() => last('event'), 'the stream goes on', 20_000)).data, { project: 'garden', item: 'hose', answeredAt: AT })
+  state.refusal = new ApiError('not_found', `SECRET ${home}`)
+  assert.equal((await until(() => last('terminated'), 'the stream ends', 20_000)).error.code, -32023)
   for (const [code, kind] of [
     ['unknown_operation', -32026],
     ['not_found', -32023],
@@ -162,3 +180,77 @@ test('a refusal of the Host ends the subscription without its words, an argument
   }
   assert.ok(!c.lines.join('').includes(home) && !c.lines.join('').includes('SECRET'))
 })
+
+const TOKEN = 'an-invented-token'
+
+test('over HTTP each of several sessions of a device that poll for the same is held to its own 5 seconds, and the same question at once is one', {
+  timeout: 120_000,
+}, async (t) => {
+  const { home, reached, end } = await site(t)
+  const { url } = await overHttp(t, home, process.cwd(), TOKEN)
+  const poll = async (cursor?: string) =>
+    (await post(url, TOKEN, 'events/poll', { name: 'work.ended', arguments: { work: 'w' }, cursor }, undefined, '2026-07-28')).message!.result
+  const cursors: string[] = []
+  for (const work of ['a', 'b', 'c']) {
+    cursors.push((await poll()).cursor)
+    end(work)
+  }
+  const began = performance.now()
+  const answers = await Promise.all([...cursors, ...cursors].map(poll))
+  const took = performance.now() - began
+  assert.deepEqual(
+    answers.map(({ events }) => events.length),
+    [3, 2, 1, 3, 2, 1],
+  )
+  assert.ok(took > 4000 && took < 8000, `they were answered after ${took} ms`)
+  for (const cursor of cursors) assert.equal(reached.filter(({ params }) => params.after === cursor).length, 1, cursor)
+})
+
+/** The clock of a server: the last day of its device, and the day after once it is told. */
+const CLOCK = `const Real = Date
+let now = '2999-12-30T12:00:00'
+globalThis.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [now])) } }
+process.on('message', () => (now = '2999-12-31T12:00:00'))`
+
+for (const mode of ['read-only', 'submit'])
+  test(`after the last day of a ${mode} device what it opened over HTTP before ends, a stream and a wait, also one where nothing happens, and tells nothing of what the Host then says`, {
+    timeout: 120_000,
+  }, async (t) => {
+    const { home, reached, state, end } = await site(t)
+    const { url, send } = await overHttp(t, home, process.cwd(), TOKEN, {
+      mode,
+      until: '2999-12-30',
+      node: ['--import', `data:text/javascript,${encodeURIComponent(CLOCK)}`],
+    })
+    const [stream, quiet] = ['work.ended', 'question.answered'].map((name) => streamAt(url, TOKEN, { name })) as [
+      ReturnType<typeof streamAt>,
+      ReturnType<typeof streamAt>,
+    ]
+    const told = () => stream.messages().flatMap(({ method, params }) => (method === 'notifications/events/event' ? [params.data.work] : []))
+    await until(() => stream.messages().length > 0 && quiet.messages().length > 0, 'the streams are active')
+    end('before')
+    await until(() => told().length > 0, 'an event of the last day', 20_000)
+    const wait = (work: string, _meta = {}) =>
+      post(url, TOKEN, 'tools/call', { name: 'work_wait', arguments: { work, limit: 3600 }, _meta }, undefined, '2026-07-28').then(
+        ({ status, text }) => `${status} ${text}`,
+        () => 'broken off',
+      )
+    const waits = Promise.all([wait('w-ends'), wait('w-runs'), wait('w-told', { progressToken: 1 })])
+    const asked = (name: string, work?: string) => reached.filter((one) => one.name === name && one.params.work === work).length
+    await until(() => asked('work.wait', 'w-told') > 1, 'the waits go on')
+
+    // The Host has each question when the day ends, and answers after it.
+    let release!: () => void
+    state.hold = new Promise((done) => (release = done))
+    const before = [asked('event.list'), asked('work.wait', 'w-ends')]
+    await until(() => asked('event.list') > before[0]! + 1 && asked('work.wait', 'w-ends') > before[1]!, 'the Host is asked', 20_000)
+    end('after')
+    state.ended.push('w-ends')
+    send('the day ends')
+    await until(async () => (await post(url, TOKEN, 'events/list', {}, undefined, '2026-07-28')).status === 401, 'a new request is refused')
+    release()
+    await until(() => stream.over() && quiet.over(), 'the streams end', 20_000)
+    assert.deepEqual(told(), ['before'])
+    assert.deepEqual(await waits, ['401 ', '401 ', 'broken off'])
+    assert.equal(reached.find(({ name }) => name === 'work.wait')!.machine, mode === 'submit' ? 'phone' : readOnlySession)
+  })

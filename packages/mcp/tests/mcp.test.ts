@@ -1,6 +1,6 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
-import { execFile, fork } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import { serve, socketPath } from '@system/api/socket'
 import { until } from '../../host/tests/support/wait.ts'
 import type { ServerContext } from '@modelcontextprotocol/server'
 import { waits } from '../src/wait.ts'
-import { connect, ENTRY, post, type Client } from './support/client.ts'
+import { connect, ENTRY, overHttp, post, type Client } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
@@ -607,20 +607,6 @@ test('after current moved, an open session gives the skills of that release, als
   assert.deepEqual(await skillsOf(c), own)
   assert.equal(told(), 2)
 })
-
-/** The server over HTTP of the release at `root`, for one device that reads, as the row starts it: its address, and what it wrote to stderr so far. */
-async function overHttp(t: TestContext, home: string, root: string, token: string) {
-  const device = { name: 'phone', mode: 'read-only', token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: '2999-12-31' }
-  const env = { SYSTEM_HOME: home, SYSTEM_MCP_PATH: 'p', SYSTEM_MCP_DEVICES: JSON.stringify([device]) }
-  const child = fork(join(root, 'packages/mcp/bin/http.ts'), [], { env, execArgv: [], silent: true })
-  t.after(() => void child.kill())
-  let [out, errors] = ['', '']
-  child.stdout!.setEncoding('utf8').on('data', (text) => (out += text))
-  child.stderr!.setEncoding('utf8').on('data', (text) => (errors += text))
-  await until(() => out.includes('\n') || child.exitCode !== null, 'the server over HTTP listens or ends', 20_000)
-  assert.match(out, /^mcp: http/, `it ended before it served: ${errors}`)
-  return { url: `${out.slice('mcp: '.length).trim()}p`, errors: () => errors }
-}
 
 test('with a common skill that is missing or malformed, the server on stdio and the one over HTTP serve every tool and the other common skills, and each says once which skill it does not serve and why', async (t) => {
   const home = await withHost(t)
