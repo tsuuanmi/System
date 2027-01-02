@@ -12,9 +12,10 @@ import { dumped, first, flat, line, said, severalOf, type Asked } from './questi
 type Fields = Record<string, unknown>
 
 /** A note holds fewer characters than this. */
-const MOST_NOTE = 20_000
-/** What the note may have come to once the questions stand in it. */
+const MOST_NOTE = 30_000
+/** What the note may have come to once the questions stand in it, and what they have below a longer text. */
 const FILLED = 19_900
+const LEAST_ASKED = 3000
 /** Of a report without its footnotes and the parts that this program adds. Far over the 2,000 asked for: a refusal costs a whole new turn. */
 const MOST_WORDS = 3200
 const MOST_INSIGHTS = 3
@@ -404,7 +405,7 @@ export function reportOf(answer: string, basis: Basis): { note: string; insights
   // The parts of this program go in before the note is checked as a whole.
   const told = body.replace(FINDINGS, () => `\n${basis.method}\n${FINDINGS}`)
   const at = footnote.exec(told)!.index
-  const note = clean(`${told.slice(0, at)}${appendixOf(basis, FILLED - told.length)}\n\n${told.slice(at)}`, basis.sources, isCited)
+  const note = clean(`${told.slice(0, at)}${appendixOf(basis, Math.max(LEAST_ASKED, FILLED - told.length))}\n\n${told.slice(at)}`, basis.sources, isCited)
   return {
     note,
     insights: insightsOf(
