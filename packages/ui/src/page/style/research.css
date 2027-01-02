@@ -15,7 +15,7 @@
   overflow-wrap: anywhere;
 }
 
-/* A row of the list: its short name, at the right of its first line its day or number, and below it how often a Topic is asked. */
+/* A row of the list: its short name, at the right of its first line its day or number, and below it the small line of a Topic. */
 .one > span:first-of-type {
   display: flex;
   flex-wrap: wrap;

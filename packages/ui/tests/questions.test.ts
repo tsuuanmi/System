@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { localCalendar, type Calendar } from '@system/schedule/calendar'
+import type { Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { parse } from 'yaml'
 import { createSchedules } from '../src/schedules.ts'
@@ -183,37 +183,6 @@ test(
       [...b!, undefined],
     ])
     assert.match((await turns())[0].questions[1].why, /^the Host refuses it, and asks none after it: goal: missing/)
-  },
-)
-
-test(
-  'a turn says how often in a week the same Question comes and on how many days, in the time zone of the machine, but not where the calendar or the Host stops',
-  linux,
-  async (t) => {
-    const zone = process.env.TZ
-    t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)))
-    // A morning there is of two days in UTC.
-    process.env.TZ = 'Asia/Tokyo'
-    const { home, put, turns } = await site(t, SETTINGS, localCalendar(Date.now))
-    const weekly = async (at: string) => {
-      writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS.replace('at: weekly   #', `at: "${at}"   #`))
-      return (await turns())[0].weekly
-    }
-    assert.equal(await weekly('*-*-* *:00:00'), undefined, 'no Question')
-    for (const name of ['a.yml', 'b.yml', 'c.yml', 'tax--rate.yml']) put(name)
-    assert.deepEqual(await weekly('*-*-* *:00:00'), { each: 42, days: 7 })
-    // The times that are known end before a week does.
-    assert.deepEqual(await weekly('*-*-* *:00/15:00'), { each: 168, days: 7 })
-    assert.deepEqual(await weekly('Mon *-*-* 08:00:00'), { each: 0.25, days: 1 })
-    put('tax--sum.yml')
-    assert.deepEqual(await weekly('Mon,Thu *-*-* 08..12:00:00'), { each: 2, days: 2 })
-    // The 38 whole mornings of 40 months, in the 169 whole weeks between the first and the last.
-    const month = await weekly('*-*-01 08..12:00:00')
-    assert.deepEqual([month.each.toFixed(2), month.days.toFixed(2)], ['0.22', '0.22'])
-    assert.equal(await weekly('2026-01-20 08:00:00'), undefined, 'one time')
-    assert.deepEqual(await weekly('2026-01-20,21 08:00:00'), { each: 1.4, days: 7 }, 'two times')
-    put('b.yml', 'title: b.yml\n')
-    assert.equal(await weekly('*-*-* *:00:00'), undefined, 'one that the Host refuses')
   },
 )
 
