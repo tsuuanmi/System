@@ -229,8 +229,10 @@ const openIs = (id) => {
   return row && { row, open: (wide() ? atNow(L)?.key : openedHome()) === id }
 }
 
-// The row of a thing that was pressed here stays until the next read, and what it opens where that is open.
+// The row of a thing that was pressed here stays until the next read, and what it opens where that is open. A read that was begun or
+// lost before is not that one.
 const staysHome = ({ row, open }) => {
+  renews = false
   if (!S.answered.has(row.id)) S.answered.set(row.id, { r: row.r })
   if (open) S.at = { kind: 'row', key: row.id }
 }

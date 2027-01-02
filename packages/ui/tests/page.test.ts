@@ -2128,8 +2128,17 @@ test('a result and a direction are answered beside the list of Home with their b
   const buttons = 'Used Not used'
   const says = ['[shop] Fewer lost orders', '## Built B1', 'Development, evidence low', 'It <b>holds.', 'Lost orders', 'Done', 'Open its topic', buttons]
   assert.deepEqual(pane(), [...says, 'Without an answer it counts as not used on 16 January.'])
-  // The link opens its Topic at the result.
-  assert.match(html(), /href="#goals\?topic=shop\/retries" data-want="result-shop\/retries\/B1">/)
+  // The link opens its Topic with the result in view, but not where a key that is held opens it elsewhere.
+  const did: string[] = []
+  Object.assign(at.byId('result-shop/retries/B1'), { scrollIntoView: () => did.push('in view'), focus: () => did.push('focus') })
+  pressLink(at, 'Open its topic', { ctrlKey: true })
+  at.go(topicAt('shop', 'retries'))
+  assert.deepEqual(did, [])
+  at.history.back()
+  pressLink(at, 'Open its topic')
+  assert.deepEqual([at.location.hash, did], [topicAt('shop', 'retries'), ['in view', 'focus']])
+  at.history.back()
+  assert.deepEqual(marked(at), ['wait-result-shop/retries/B1'])
   // A press that did not go through is told there, and nothing moves.
   answer = async () => ({ status: 409, body: { refused: 'made-up refusal' } })
   await sends(at, 'used shop/retries/B1')
@@ -2219,6 +2228,47 @@ test('once the three results of a goal are answered those behind "more" open, an
   assert.match(at('#home'), /<div class="cols home idle">/)
 })
 
+test('an answered row stays, and the next thing opens, also where a read was on its way or lost before the press, or has the press before its answer comes', async (t) => {
+  const arrow = async (at: Opened) => {
+    at.press({ now: '1' })
+    await at.settle()
+  }
+  const lost = Promise.reject(new TypeError('lost'))
+  lost.catch(() => {})
+  for (const [what, held, between] of [
+    ['a read is on its way', new Promise(() => {})],
+    ['a read was lost', lost],
+    ['a poll has the press', undefined, (at) => at.later()],
+    ['the round arrow is pressed meanwhile', undefined, arrow],
+  ] as [string, Promise<unknown>?, ((at: Opened) => Promise<void>)?][])
+    await t.test(what, async (t) => {
+      const { shown, feedback, put } = answering(t)
+      put('shop/research/outcomes.yml', [built('B1', 'retries', '2026-01-09T08:00:00Z'), built('B2', 'retries', '2026-01-10T08:00:00Z')])
+      const gate: { held?: Promise<unknown> } = {}
+      const at = await page(Object.assign(alone(shown), { reading: true }), {
+        gate,
+        feedback: async (body) => {
+          const kept = await feedback(body)
+          await between?.(at)
+          return kept
+        },
+      })
+      at.turn(false)
+      if (held) {
+        gate.held = held
+        await arrow(at)
+        gate.held = undefined
+      }
+      pressRow(at, 'send-used shop/retries/B1')
+      await at.settle()
+      await at.settle()
+      assert.deepEqual([homeRows(at).slice(0, 2), marked(at)], [['[shop] Built B1 Used', '> [shop] Built B2 Used?'], ['wait-result-shop/retries/B2']])
+      // The round arrow then takes it away.
+      await arrow(at)
+      assert.doesNotMatch(homeRows(at).join(), /Built B1/)
+    })
+})
+
 test('a built result leaves Home at the moment from which it counts as not used, also in a view that was read before', async (t) => {
   const { shown, put } = answering(t)
   put('shop/research/outcomes.yml', [built('B1', 'retries', '2026-01-08T09:00:30Z')])
@@ -2274,6 +2324,8 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   at.turn(false)
   const html = () => at.byId('view').innerHTML
   const part = () => seen(paneOf(html()))
+  const waited = homeCount(at)
+  at(ORDERS_AT)
   assert.deepEqual(cameIds(at), ['H1', 'M1', 'L1', 'V1', 'N1', 'I1'])
   const first = part().indexOf('### For you')
   assert.ok(first > 0 && first < part().indexOf('### Research'))
@@ -2288,6 +2340,8 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   assert.match(row(), /Fewer lost orders 3 for you/)
   const home = homeRows(at).join()
   assert.ok(home.includes('M1 Result') && !/H1|L1|I1/.test(home), home)
+  // An insight was none of them.
+  assert.equal(homeCount(at), waited - 2)
   // What has no goal has it too.
   at(otherAt('shop'))
   assert.deepEqual(cameIds(at), ['A2', 'A1', 'A3'])
@@ -5204,7 +5258,7 @@ test('a pull request that passes the gate and waits for its merge stands in the 
 })
 
 test('closing a dialog puts the focus on what opened it, also with a new view in between', async () => {
-  const at = await page(lists([item('a')]))
+  const at = await page(lists([item('a')], {}, (answer) => void (answer.operator.asked.items = [questionOf('May it be merged?', { item: 'a' })])))
   const focused: string[] = []
   // As in Safari, a press gives nothing the focus.
   at.byId('view').querySelector = (selector: string) => ({ focus: () => focused.push(selector) })
@@ -5222,6 +5276,12 @@ test('closing a dialog puts the focus on what opened it, also with a new view in
   at.go(topicAt('shop', ''))
   pressRow(at, 'answer-w-0000000000000005')
   await close('#answer-w-0000000000000005')
+  // A question at its goal opens whole.
+  const [, ask] = /data-wait="([^"]*)"/.exec(at(otherAt('shop')))!
+  pressRow(at, plain(ask!))
+  const said = seen(at.byId('dlg').innerHTML)
+  assert.ok(said.includes('## May it be merged?') && said.includes(CHAT), said.join('\n'))
+  await close(`#${plain(ask!)}`)
 })
 
 test('a view with an error says why, over the last good view and without one', async () => {
@@ -6383,16 +6443,25 @@ test('a press of the pointer takes the ring of focus away, and a key that moves 
 /** The IDs of the rows of Home that wait, in their order. */
 const waitingIds = (at: Awaited<ReturnType<typeof page>>) => waiting(at.byId('view').innerHTML).map(({ id }) => id)
 /** Follow the link, or press the button, of this ID in what is seen of Home, as a browser does. */
-const pressRow = (at: Awaited<ReturnType<typeof page>>, id: string) => {
+const pressRow = (at: Opened, id: string) => pressTag(at, id, (tag) => plain(tag).includes(`id="${id}"`))
+/** Press the link that says this and has no ID, with a key held or none. */
+const pressLink = (at: Opened, words: string, held = {}) => pressTag(at, '', (_, after) => after.startsWith(`${words}</a>`), held)
+const pressTag = (at: Opened, id: string, is: (tag: string, after: string) => boolean, held = {}) => {
   const html = at.byId('view').innerHTML
-  const [, kind, tag] = [...html.matchAll(/<(a|button) ([^>]*)>/g)].find(([, , tag]) => plain(tag!).includes(`id="${id}"`)) ?? assert.fail(`no row ${id}`)
+  const [, kind, tag] =
+    [...html.matchAll(/<(a|button) ([^>]*)>/g)].find((m) => is(m[2]!, html.slice(m.index + m[0].length, m.index + m[0].length + 99))) ??
+    assert.fail(`no ${id || 'link'}`)
   const dataset = Object.fromEntries([...tag!.matchAll(/ data-(\w+)="([^"]*)"/g)].map(([, name, value]) => [name, plain(value!)]))
-  const href = / href="([^"]*)"/.exec(tag!)?.[1]
-  at.emit('click', {
-    closest: (selector: string) =>
-      selector === kind ? { id: plain(id), tagName: kind.toUpperCase(), dataset, getAttribute: () => (href === undefined ? null : plain(href)) } : null,
-  })
-  if (href !== undefined) at.go(plain(href))
+  const href = /(?:^| )href="([^"]*)"/.exec(tag!)?.[1]
+  at.emit(
+    'click',
+    {
+      closest: (selector: string) =>
+        selector === kind ? { id: plain(id), tagName: kind.toUpperCase(), dataset, getAttribute: () => (href === undefined ? null : plain(href)) } : null,
+    },
+    held,
+  )
+  if (href !== undefined && !Object.keys(held).length) at.go(plain(href))
 }
 /** The IDs of the rows of Home that are marked as what stands beside them. */
 const marked = (at: Awaited<ReturnType<typeof page>>) =>

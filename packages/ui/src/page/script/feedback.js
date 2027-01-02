@@ -234,6 +234,10 @@ const send = async (press) => {
       draw()
     }
   if (!body.project) return say('Choose a Project, then press Start again.', true)
+  const onHome = () => view0() === 'home' && openIs(rowOfPress(body, thing)),
+    first = onHome()
+  // From here on: a read can have the press before its answer comes.
+  if (first) staysHome(first)
   const post = () => written('feedback', { token: D.feedback.token, ...body }),
     sent = ofDialog(press) ? once(post) : alone(keyOf(press), post)
   if (!own0) say(SENDING)
@@ -245,7 +249,7 @@ const send = async (press) => {
     )
     // It may have been kept, or the thing be another now: then this brings the other button. Else the same one can be pressed at once.
     // On Home its row stays then too, with what was told here.
-    const was = view0() === 'home' && openIs(rowOfPress(body, thing))
+    const was = onHome()
     if (was) staysHome(was)
     await load()
     if (!draft && !$('send-' + press)) settle(keyOf(press))
@@ -255,7 +259,7 @@ const send = async (press) => {
   if (draft && S.draft[draft] === body[press === 'start' ? 'goal' : 'text']) delete S.draft[draft]
   delete S.told[thing]
   if (S.change === thing) S.change = undefined
-  const was = view0() === 'home' && openIs(rowOfPress(body, thing))
+  const was = onHome()
   take(a)
   const opened = was && answeredHome(was)
   // A view that was asked for before the press does not have it. While others are on their way none is read: the last of them does that.

@@ -50,7 +50,8 @@ const load = async (refresh, again, opened) => {
   if (mine !== asking) return
   const same = again && !renews && JSON.stringify(next) === JSON.stringify(D)
   D = next
-  if (renews && !lost) {
+  // While a press is on its way its row stays.
+  if (renews && !lost && !going.size) {
     renews = false
     S.answered.clear()
   }
