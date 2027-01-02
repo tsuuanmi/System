@@ -49,7 +49,7 @@ const runsUncontained = (workflow: string) =>
 export interface Answers {
   handlers: Handlers
   /** The handlers that read these work lists. */
-  lists(tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history'>
+  lists(tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history' | 'event.list'>
   work: Pick<WorkService, 'submit' | 'facts'>
   /** It throws when the row is disabled. */
   tasks(): Tasks

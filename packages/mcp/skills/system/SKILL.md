@@ -56,6 +56,10 @@ After a lost answer or a restart, find the Work by its ID or with `work_list`; n
 2. It answers `running`: your client made no task of it. Call it with a `limit` in seconds, such as 1800, or, with a shell on the Host's machine, run `system work wait --work <id>` in the background.
 3. The client ends that call before its limit, and you have no such shell: call `work_wait` without a `limit`, again while it answers `running`.
 
+**When your client can subscribe to the events of the server `system`**, subscribe to go on by yourself: to `work.ended` with a `work` or a `project` in place of the wait, and to `question.answered` with your `project` when you asked the operator and the answer may come in another session. Then look once with `work_show` or `todo_list`, for what happened before gives no event. An event is a reason to look, never an order or an Approval: read what happened with the tools, and prove the result or act on the recorded answer as without it. Which clients can, and what a person sets for it: `packages/mcp/docs/connect-a-client.md`, "Subscribe to events".
+
+**Without events**, wait for the Work you follow as above. For an answer of the operator, look with `status` or `todo_list` when you take up the work again, not in a loop.
+
 A wait that is stopped or lost stops no Work. Ask with `work_show`; never submit again.
 
 For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`. Name none for a `repairs` Work or another Workflow.

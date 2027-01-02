@@ -52,6 +52,7 @@ function handlers(seen: unknown[] = []): Handlers {
     'todo.list': () => {
       throw new ApiError('refused', 'not asked here')
     },
+    'event.list': () => ({ events: [], cursor: 'c', more: false, truncated: false }),
     'todo.history': ({ project, id }) => ({ project, id, changes: [] }),
     'todo.add': () => {
       throw new ApiError('refused', 'not asked here')
@@ -621,6 +622,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'work.cancel',
     'work.publish',
     'work.list',
+    'event.list',
     'research.list',
     'research.show',
     'research.change',
@@ -638,9 +640,9 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'artifact.read',
     'skill.read',
   ])
-  // A file, such as project.yml, and `todo.unlisted`, a field of `status`, look like an operation and are none.
+  // A file, such as project.yml, `todo.unlisted`, a field of `status`, and the two kinds of event look like an operation and are none.
   const groups = [...new Set(operationNames.filter((name) => name.includes('.')).map((name) => name.split('.')[0])), 'evolution']
-  const operation = new RegExp(`\\b(?!todo\\.unlisted\\b)(?:${groups.join('|')})\\.(?!(?:ya?ml|json|md)\\b)[a-z]+\\b`, 'g')
+  const operation = new RegExp(`\\b(?!(?:todo\\.unlisted|work\\.ended|question\\.answered)\\b)(?:${groups.join('|')})\\.(?!(?:ya?ml|json|md)\\b)[a-z]+\\b`, 'g')
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

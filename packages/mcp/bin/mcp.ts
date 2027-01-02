@@ -15,8 +15,9 @@ import { parseArgs } from 'node:util'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { machineName, readOnlySession } from '@system/api'
 import { request, socketPath, hostHome } from '@system/api/socket'
+import { eventsOf } from '../src/events.ts'
 import { startingSkills, type Skills } from '../src/extension.ts'
-import { createServer, type Mode, type Replace } from '../src/index.ts'
+import { createServer, type CallHost, type Mode, type Replace } from '../src/index.ts'
 
 function options(): { mode?: Mode; machine?: string } {
   try {
@@ -76,6 +77,8 @@ function follow(): ((replace: Replace) => Promise<void>) | undefined {
 
 const { mode, machine } = options()
 const skills = await startingSkills()
-serveStdio(() => createServer((name, params, timeoutMs) => request(socketPath(hostHome()), name, params, timeoutMs, machine), skills, mode, [], follow()), {
+const callHost: CallHost = (name, params, timeoutMs) => request(socketPath(hostHome()), name, params, timeoutMs, machine)
+const events = eventsOf(callHost)
+serveStdio(() => createServer(callHost, skills, events, mode, [], follow()), {
   onerror: (error) => void process.stderr.write(`mcp: ${error.message}\n`),
 })

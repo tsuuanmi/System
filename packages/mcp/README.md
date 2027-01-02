@@ -14,6 +14,7 @@ A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/se
 
 - No tool asks for a confirmation or an Approval.
 - `work_wait` [answers with a task](docs/connect-a-client.md#wait-for-a-work) where the client takes one. No task and no end of a wait changes the Work.
+- A session that [subscribed](docs/connect-a-client.md#subscribe-to-events) is told that a Work ended or that the operator answered, in IDs, a status and a time alone. The Host decides what it may be told, and nothing is stored.
 - The server passes on fields and texts it does not know: a session keeps it while the Host is updated.
 - A session on stdio that a release started [takes the tools and the skills of the release](docs/connect-a-client.md#after-an-update) that `current` names. Its mode never gives it an operation that it did not have at its start.
 - The `instructions` of each mode send a session to the skill `system`, and to `skill_read` for it. Those of the full mode name the [steps of a research](../../docs/operations/ask-for-research.md) and are the home of the choice of a Workflow, which comes first: Claude Code cuts them [after 4,096 characters](https://code.claude.com/docs/en/mcp.md).
@@ -24,7 +25,7 @@ A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/se
 
 | You want to | Read |
 | --- | --- |
-| Register the server, choose a mode, wait for a Work, or find the skills | [Connect a client](docs/connect-a-client.md) |
+| Register the server, choose a mode, wait for a Work, subscribe to events, or find the skills | [Connect a client](docs/connect-a-client.md) |
 | Know what a wrong config of the row `mcp` does | [Serve devices over HTTP](docs/serve-devices.md) |
 | Read the row's log, or know when its address is served | [The address, the log and the path](../beside/docs/address-and-log.md) |
 | Add a device, or take one back | [Use System's MCP tools from a device of your tailnet](../../docs/operations/mcp-over-tailnet.md) |

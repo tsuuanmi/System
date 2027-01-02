@@ -276,6 +276,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(tools.map((tool: any) => tool.name).sort(), [
     'artifact_read',
+    'event_list',
     'host_status',
     'project_add',
     'project_list',

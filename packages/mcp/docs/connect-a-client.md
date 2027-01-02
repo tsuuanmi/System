@@ -1,6 +1,6 @@
 ---
-summary: How a client starts the MCP server on stdio, what each mode offers, how a call waits for a Work, what an open session takes of an update, and how a client gets the skills
-covers: [packages/mcp/bin/mcp.ts, packages/mcp/src/wait.ts, packages/mcp/src/skills.ts, packages/mcp/src/extension.ts, packages/host/src/skills.ts]
+summary: How a client starts the MCP server on stdio, what each mode offers, how a call waits for a Work, how a session subscribes to events, what an open session takes of an update, and how a client gets the skills
+covers: [packages/mcp/bin/mcp.ts, packages/mcp/src/wait.ts, packages/mcp/src/events.ts, packages/mcp/src/skills.ts, packages/mcp/src/extension.ts, packages/host/src/skills.ts]
 ---
 # Connect a client
 
@@ -46,6 +46,34 @@ For a Work that has ended, the answer is its outcome in all three.
 - **A call with a `limit` that begins without a Host** says `not connected`. One whose Host is there and does not answer ends with `not_answering`, a few seconds after the limit at the latest.
 - **An ID of no Work** of this Host gets `Task not found`.
 - **A client can end a long call** before its `limit`: give a shorter one.
+
+## Subscribe to events
+
+A session that subscribes is told that something happened and need not ask again and again. System sends events to nobody else. There are two:
+
+| Event | When | Arguments, each optional | What it holds |
+| --- | --- | --- | --- |
+| `work.ended` | A Work succeeded, failed or was cancelled | `work`, `project` | `work`, `project` where the Work has one, `status`, `endedAt` |
+| `question.answered` | The operator answered a [question of a work list](../../../docs/operations/list-of-the-work.md#ask-the-operator), in whichever session. A question that was withdrawn, or that ended with its pull requests, gives none | `project` | `project`, `item`, `answeredAt` |
+
+**An event is a reason to look, never an order or an Approval.** It holds no title, reason or answer: read those with `work_show` and `todo_list`.
+
+- **A session is told what it may read.** `work.ended` is of every Work that `work_list` gives. `question.answered` is, for a device, only of [the Projects whose notes the settings give it](../../../docs/operations/coordinator-notes.md#from-another-device), and a read-only session gets none; neither is told that something was left out. The Host looks at the settings at each question, and a device that they no longer name has its subscription ended.
+- **Only what happens after the subscription is told.** Subscribe first, then look once with `work_show` or `todo_list`: what ended before gives no event.
+- **How often.** While a client is subscribed, the server asks the Host at most every 5 seconds for each subscription, and holds a faster poll back until then. It tells a client that polls to come every 15 seconds. Without a subscription it asks nothing.
+- **Going on.** The client keeps the cursor and the server stores nothing, so a new session, server or Host goes on from it. An event that is given again has the same `eventId`. `truncated` says that events are missing: those over 7 days old are not given, and after a cursor that the Host cannot read only what comes from then on.
+- **While no Host answers**, a stream on stdio tells an error and goes on by itself. Over HTTP the stream ends with the Host: subscribe again with the last cursor.
+
+### Which clients take them
+
+The server offers events to a client of the revision 2026-07-28 of MCP, as the extension `io.modelcontextprotocol/events`, by poll and by push and without webhooks. Any other client notices nothing.
+
+| Client, as of 2027-01-02 | Events |
+| --- | --- |
+| Claude Code | By poll and push, in a session in a terminal, and not on every plan. What to set there: "Subscribe to events from an MCP server" in [its page on MCP](https://code.claude.com/docs/en/mcp.md) |
+| Another | Not known: look whether it takes the extension |
+
+**Without events**, [wait for the Work](#wait-for-a-work), and look with `status` or `todo_list` for an answer when you take up the work again, not in a loop. `event_list` is what the server asks the Host; a session has no need to call it.
 
 ## After an update
 

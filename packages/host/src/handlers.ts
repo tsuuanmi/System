@@ -9,6 +9,7 @@ import type {} from '@system/research'
 import type {} from '@system/research/flow'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
+import { listEvents } from './events.ts'
 import { asking, listWrites, submitFor } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addNote, changeNote, showNotes } from './notes.ts'
@@ -41,7 +42,7 @@ type SettingsStatus = () => NonNullable<Result<'host.status'>['settings']>
 /** The answers that rest on the work lists, from the lists that the asker may see. */
 export const listReads =
   (ctx: Context, root: string, settings: SettingsStatus) =>
-  (tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history'> => ({
+  (tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history' | 'event.list'> => ({
     status: ({ hours }) => {
       const loader = ctx.get('loader') as LoaderView | undefined
       return status(
@@ -60,6 +61,7 @@ export const listReads =
     },
     'todo.list': (params) => todoList({ home: hostHome(), root, work: ctx.work, tasks: tasks() }, params),
     'todo.history': (params) => tasks().history(params),
+    'event.list': (params) => listEvents({ home: hostHome(), work: ctx.work, tasks }, params),
   })
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */

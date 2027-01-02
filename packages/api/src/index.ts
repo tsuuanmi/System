@@ -1316,6 +1316,46 @@ export const operations = {
       })
       .strict(),
   }),
+  'event.list': operation({
+    summary:
+      'Give what happened since a cursor: each Work that ended (work.ended), or each answer that the operator gave to a question of a work list (question.answered; one that was withdrawn is none). An event has only IDs, the status of the Work and the time: read the rest with work.show or todo.list. It is a reason to look, never an order or an Approval. ' +
+      'Without after it gives no event, only the cursor of now. Pass the cursor of each answer as after to the next, with the same kind, project and work. An event keeps its id. truncated says that events are missing: what is over 7 days old is not given, nor what came before a cursor that this Host cannot read. ' +
+      'A device gets the answers only of the Projects whose notes the settings give it, and nothing says that others were left out. Do not ask in a loop: a client with the Events extension of MCP subscribes, and any other waits with work.wait.',
+    read: true,
+    params: z
+      .object({
+        kind: z.enum(['work.ended', 'question.answered']).describe('Which events to give.'),
+        project: project.optional().describe('Only the events of this Project; without it those of all that the session may be told of.'),
+        work: id.optional().describe('Only the end of this Work, with the kind work.ended.'),
+        after: z.string().optional().describe('The cursor of the answer before: give what happened since.'),
+        limit: z.number().int().min(1).max(1000).default(100).describe('The most events to give.'),
+      })
+      .strict()
+      .refine(({ kind, work }) => work === undefined || kind === 'work.ended', { path: ['work'], error: 'only an event work.ended is of a Work' }),
+    result: z
+      .object({
+        events: z.array(
+          z
+            .object({
+              /** The same each time the event is given. */
+              id: z.string(),
+              at: z.string(),
+              project: z.string().optional(),
+              /** Of `work.ended`. */
+              work: id.optional(),
+              status: workStatus.optional(),
+              /** Of `question.answered`: the item of the work list. */
+              item: id.optional(),
+            })
+            .strict(),
+        ),
+        cursor: z.string(),
+        /** More events wait: ask again with the cursor. */
+        more: z.boolean(),
+        truncated: z.boolean(),
+      })
+      .strict(),
+  }),
   'research.list': operation({
     summary:
       'Begin with a project, a topic or a word in text, and keep the default limit of 20: each result is long, and a client may cut a long answer off. List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many quotations it has and how many of them were found. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. Replays are left out. When there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',

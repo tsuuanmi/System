@@ -1,6 +1,6 @@
 ---
 summary: Boots the Profile into one Host per home, serves its clients, and installs, updates and backs up that Host
-covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/items.ts, packages/host/src/status.ts, packages/host/bin/host.ts, packages/host/src/lock.ts, packages/host/src/projects.ts, packages/host/src/service.ts, packages/host/cordis.yml]
+covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/items.ts, packages/host/src/status.ts, packages/host/src/events.ts, packages/host/bin/host.ts, packages/host/src/lock.ts, packages/host/src/projects.ts, packages/host/src/service.ts, packages/host/cordis.yml]
 ---
 # host
 

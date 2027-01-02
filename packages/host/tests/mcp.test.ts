@@ -11,7 +11,7 @@ import { test, type TestContext } from 'node:test'
 import { promisify } from 'node:util'
 import { ApiError, noteOperations, operationNames, operations, readOnlySession, type Operation } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
-import { connect as client, post } from '../../mcp/tests/support/client.ts'
+import { connect as client, ENTRY, post, streamAt, type Stream } from '../../mcp/tests/support/client.ts'
 import { serveHost } from './support/process.ts'
 import { lives, until } from './support/wait.ts'
 
@@ -402,6 +402,139 @@ test('a device is told the questions and answers of the Projects of its entry in
       [1, undefined],
     ],
   )
+})
+
+test('a session that subscribed is told once of each Work that ended and each question that was answered, by poll and by push, on stdio and over HTTP, also of what happened around a new start of the Host; a device only of the answers of its Projects, and a read-only session of none', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit', { notes: ['garden'] })])
+  for (const project of ['garden', 'orchard']) mkdirSync(join(home, 'projects', project), { recursive: true })
+  // One Work runs until it is cancelled, and the others wait for its slot.
+  const attempts = mkdtempSync(join(tmpdir(), 'system-host-mcp-attempts-'))
+  t.after(() => rmSync(attempts, { recursive: true, force: true }))
+  const worker = {
+    id: 'claude-code',
+    config: {
+      command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs'),
+      root: attempts,
+      accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }],
+    },
+  }
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  write(worker)
+  const goal = `SECRET goal\nFAKE ${JSON.stringify({ mode: 'hang', pids: join(attempts, 'pids') })}`
+  const host = await serve()
+  const { url } = await address(0)
+  const own = (name: string, params: object): Promise<any> => request(socketPath(home), name, params)
+  const run = async (project: string, key: string) =>
+    (await own('work.submit', { workflow: 'brainstorm', project, topic: 'sowing', key, task: { title: `SECRET ${key}`, goal } })).work as string
+  const answer = async (project: string, id: string) => {
+    await own('todo.add', { project, id, title: 'SECRET title', when: 'now' })
+    await own('todo.ask', { project, id, question: 'SECRET question?', recommend: 'SECRET' })
+    await own('todo.answer', { project, id, answer: 'SECRET answer' })
+  }
+  const works = { a: await run('garden', 'a'), b: await run('garden', 'b'), c: await run('orchard', 'c'), old: await run('garden', 'old') }
+  await own('work.cancel', { work: works.old })
+  await answer('garden', 'old')
+
+  const key = await client(t, home, ['--read-only'], [], ENTRY, '2026-07-28')
+  const mcp = await client(t, home, [], [], ENTRY, '2026-07-28')
+  type Poll = (params: object) => Promise<any>
+  const at =
+    (device: 'phone' | 'laptop'): Poll =>
+    async (params) =>
+      (await post(url, TOKENS[device], 'events/poll', params, undefined, '2026-07-28')).message
+  const on =
+    (session: typeof mcp): Poll =>
+    (params) =>
+      session.rpc('events/poll', params)
+  const { a, b, c } = works
+  const ways: [who: string, poll: Poll, push: (params: object) => Stream, answered: string[]][] = [
+    ['stdio', on(mcp), mcp.stream, ['garden/hose', 'orchard/quince']],
+    ['stdio, read-only', on(key), key.stream, []],
+    ['HTTP, laptop', at('laptop'), (params) => streamAt(url, TOKENS.laptop, params), ['garden/hose']],
+    ['HTTP, phone', at('phone'), (params) => streamAt(url, TOKENS.phone, params), []],
+  ]
+  const subscriptions = await Promise.all(
+    ways.flatMap(([who, poll, push, answered]) =>
+      (
+        [
+          ['work.ended', { work: a }, [a]],
+          ['work.ended', { project: 'garden' }, [a, b]],
+          ['work.ended', {}, [a, b, c]],
+          ['question.answered', { project: 'garden' }, answered.filter((one) => one.startsWith('garden/'))],
+          ['question.answered', {}, answered],
+        ] as const
+      ).map(async ([name, args, ids]) => {
+        const params = { name, arguments: args }
+        const what = `${who}, ${name} ${JSON.stringify(args)}`
+        const { result, error } = await poll(params)
+        assert.deepEqual([error, result.events], [undefined, []], what)
+        const stream = push(params)
+        await until(() => stream.messages().length > 0, `${what}: the stream is active`)
+        return { what, name, ids, poll: (cursor: string) => poll({ ...params, cursor }), stream, cursor: result.cursor as string }
+      }),
+    ),
+  )
+  for (const work of [a, b, c]) await own('work.cancel', { work })
+  await answer('garden', 'hose')
+  await answer('orchard', 'quince')
+  /** A Work that runs ends only once its Worker stopped, so the order is not the one of the cancels. */
+  const byId = (events: any[]) => events.toSorted((one, other) => (idOf(one) < idOf(other) ? -1 : 1))
+  const pushed = (stream: Stream) =>
+    stream
+      .messages()
+      .filter(({ method }) => method === 'notifications/events/event')
+      .map(({ params }) => params)
+  const idOf = ({ data }: any) => data.work ?? `${data.project}/${data.item}`
+  await Promise.all(
+    subscriptions.map(async (one) => {
+      const { what, name, ids, poll, stream } = one
+      await until(() => pushed(stream).length >= ids.length, `${what}: all is pushed`)
+      const { events: given, cursor, truncated } = (await poll(one.cursor)).result
+      const events = byId(given)
+      assert.deepEqual([events.map(idOf), truncated], [ids.toSorted(), false], what)
+      assert.deepEqual(
+        byId(pushed(stream)).map(({ cursor: _cursor, _meta, ...event }) => event),
+        events,
+        `${what}: the same by push`,
+      )
+      for (const { eventId, timestamp, data } of events)
+        assert.deepEqual(
+          [eventId.startsWith(`${name}/`), data],
+          name === 'work.ended'
+            ? [true, { work: data.work, project: data.work === c ? 'orchard' : 'garden', status: 'cancelled', endedAt: timestamp }]
+            : [true, { project: data.project, item: data.item, answeredAt: timestamp }],
+        )
+      assert.doesNotMatch(JSON.stringify([events, stream.messages()]), /SECRET/, what)
+      one.cursor = cursor
+    }),
+  )
+  // One Work ends after the last poll and before the Host that answers the next one started, and one on that Host; the server over HTTP is another one then.
+  const last = await run('garden', 'last')
+  await own('work.cancel', { work: last })
+  assert.equal((await own('work.wait', { work: last, limit: 20 })).status, 'cancelled')
+  const ended = new Promise((done) => host.once('exit', done))
+  host.kill('SIGTERM')
+  await ended
+  await serve()
+  const late = await run('garden', 'late')
+  await own('work.cancel', { work: late })
+  assert.equal((await own('work.wait', { work: late, limit: 20 })).status, 'cancelled')
+  const next = await address(1)
+  const again = subscriptions.find(({ what }) => what === 'HTTP, laptop, work.ended {"project":"garden"}')!
+  const resumed = await post(
+    next.url,
+    TOKENS.laptop,
+    'events/poll',
+    { name: 'work.ended', arguments: { project: 'garden' }, cursor: again.cursor },
+    undefined,
+    '2026-07-28',
+  )
+  assert.deepEqual(resumed.message!.result.events.map(idOf), [last, late])
+  const open = subscriptions.find(({ what }) => what === 'stdio, work.ended {"project":"garden"}')!
+  await until(() => pushed(open.stream).length >= 4, 'the open session goes on')
+  assert.deepEqual(pushed(open.stream).map(idOf).sort(), [a, b, last, late].sort())
 })
 
 test('a device is given a goal only of the Projects of its entry, in each operation that gives items and whichever Project the item is of; of another one it can set none, and no refusal or history tells it that there is one', {

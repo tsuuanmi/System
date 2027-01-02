@@ -1,6 +1,6 @@
 /**
  * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and beside the tools only the
- * common skills, in every mode, for a client with the Skills extension. In the
+ * common skills, in every mode, for a client with the Skills extension, and the events, for one with the Events extension (`events.ts`). In the
  * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served, and to a
  * device that has the notes of a Project those of the notes.
  *
@@ -8,7 +8,7 @@
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
-import { McpServer, type ServerContext } from '@modelcontextprotocol/server'
+import { McpServer, type ServerContext, type ServerExtension } from '@modelcontextprotocol/server'
 import {
   errorLine,
   machineOperations,
@@ -183,12 +183,14 @@ export type Contract = Pick<typeof import('@system/api'), 'operations' | 'readOn
 export type Replace = (release: Contract, skills?: Skills) => void
 
 /**
- * `skills` are served in every mode. `notes` has the Projects whose notes the settings give the device, for the mode
+ * `skills` are served in every mode. `events` is the extension that `eventsOf` made for the same `callHost`, one for all servers
+ * of it. `notes` has the Projects whose notes the settings give the device, for the mode
  * `submit`. `called` runs after each call and can replace the tools and the skills, of which the client is told once.
  */
 export function createServer(
   callHost: CallHost,
   skills: Skills,
+  events: ServerExtension,
   mode: Mode = 'all',
   notes: readonly string[] = [],
   called?: (replace: Replace) => void,
@@ -200,7 +202,7 @@ export function createServer(
     {
       instructions: told,
       debouncedNotificationMethods: ['notifications/tools/list_changed'],
-      extensions: [skillsExtension(() => skills), tasks],
+      extensions: [skillsExtension(() => skills), tasks, events],
     },
   )
   const tool = (name: OperationName, operation: Operation) =>
