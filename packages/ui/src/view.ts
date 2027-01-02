@@ -30,6 +30,41 @@ type ListItem = Result<'todo.list'>['items'][number]
 /** Before what an item waits for, where a reason says it so: somebody's words, which name nothing of the item's own. */
 const WAITS = /(?:^|; )(?:the list says it waits for|else waiting|the operator is asked): /
 
+/**
+ * The running Works that no item of a list holds, the newest first, each as a task of its own. One that reads an open pull
+ * request, whose address `reads` gives, has the title of that.
+ */
+export const alone = (
+  running: { id: string; title?: string | undefined; project?: string | undefined; workflow: string; since: string }[],
+  held: Set<string>,
+  reads: (work: string) => string | undefined,
+  pulls: { number: number; title: string; url: string }[],
+) =>
+  running
+    .filter(({ id }) => !held.has(id))
+    .sort((a, b) => b.since.localeCompare(a.since))
+    .map(({ id, title, project, workflow, since }) => {
+      const url = reads(id)
+      const pull = pulls.find((one) => one.url === url)
+      return {
+        unlisted: true as const,
+        project: project ?? '',
+        id,
+        title: pull?.title ?? title ?? id,
+        /** The number of the pull request that it reads. */
+        reads: pull?.number,
+        when: 'now',
+        because: `${id} runs`,
+        doneAt: undefined,
+        goal: undefined,
+        column: 'progress' as const,
+        runs: [id],
+        pulls: [],
+        prs: pull && [{ number: pull.number, state: 'open' as const, unknown: undefined, url: pull.url }],
+        works: [{ id, workflow, status: 'running' as const, title, at: since, pull: undefined }],
+      }
+    })
+
 export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
   const status = answers.status.result
@@ -207,31 +242,7 @@ export function view(answers: Answers) {
   })
 
   const held = new Set(tasks.flatMap(({ runs }) => runs))
-  /** The running Works that no item of a list holds, the newest first, each as a task of its own. One that reads an open pull request has the title of that. */
-  const unlisted = running
-    .filter(({ id }) => !held.has(id))
-    .sort((a, b) => b.since.localeCompare(a.since))
-    .map(({ id, title, project, workflow, since }): (typeof tasks)[number] & { unlisted: true; reads: number | undefined } => {
-      const url = works.get(id)?.reviews?.url
-      const pull = pulls.find((one) => one.url === url)
-      return {
-        unlisted: true,
-        project: project ?? '',
-        id,
-        title: pull?.title ?? title ?? id,
-        /** The number of the pull request that it reads. */
-        reads: pull?.number,
-        when: 'now',
-        because: `${id} runs`,
-        doneAt: undefined,
-        goal: undefined,
-        column: 'progress',
-        runs: [id],
-        pulls: [],
-        prs: pull && [{ number: pull.number, state: 'open', unknown: undefined, url: pull.url }],
-        works: [{ id, workflow, status: 'running', title, at: since, pull: undefined }],
-      }
-    })
+  const unlisted: ((typeof tasks)[number] & { unlisted: true; reads: number | undefined })[] = alone(running, held, (id) => works.get(id)?.reviews?.url, pulls)
 
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
   /** The Accounts that `status` names as signed out, in its Accounts or among those it asks the operator to sign in. */

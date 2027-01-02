@@ -168,10 +168,15 @@ addEventListener('hashchange', () => {
 const old = () => !D?.at || clock() - new Date(D.at) >= 3e5
 
 draw()
-load(false, false, true)
+load(false, false, 'open')
 setInterval(() => {
   if (document.visibilityState === 'visible') anew()
 }, 3e5)
+// What runs is asked for each minute between these, where no other answer is on its way.
+setInterval(() => {
+  if (document.visibilityState !== 'visible') missed = clock() - askedAt >= 6e4
+  else if (!inflight && !timer) load(false, true, 'runs')
+}, 6e4)
 
 addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') {
@@ -180,6 +185,7 @@ addEventListener('visibilitychange', () => {
   }
   const long = clock() - away > 15000
   away = undefined
-  if (long || old()) anew(false, false, true)
+  if (long || old()) anew(false, false, 'open')
   else if (awaited && !timer && !inflight) load(false, true)
+  else if (missed && !inflight) load(false, true, 'runs')
 })

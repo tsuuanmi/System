@@ -27,6 +27,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 | You want to | Read |
 | --- | --- |
 | Write a question | [What it shows](docs/what-it-shows.md) |
+| Know how old a view is | [How old a view is](docs/how-old-a-view-is.md) |
 | Mend a refused Question | [`question.change`](../api/docs/schedules.md#change-a-question) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
 | Know what the row starts | [The row](docs/settings.md) |

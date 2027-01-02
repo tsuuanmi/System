@@ -1797,6 +1797,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       kick()
     })
 
+  /** The step of a running Work that runs, as its row of `work.list` says it: one whose Attempt is not confirmed stopped does not. */
+  const runsNow = ({ steps }: WorkView): Result<'work.list'>['works'][number]['runs'] => {
+    const step = steps.find(({ state, attempts }) => state === 'running' && executing.has(attempts.at(-1)!.id))
+    return step ? { step: step.id, check: step.kind === 'check', since: step.attempts[0]!.startedAt! } : {}
+  }
+
   const waiting = (work: WorkState): string | undefined => {
     if (work.view.status !== 'running') return undefined
     const move = nextMove(work)
@@ -3016,6 +3022,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             ...(view.reviews === undefined ? {} : { reviews: { number: view.reviews.number, url: view.reviews.url } }),
             admittedAt: view.admittedAt,
             ...(view.reason === undefined ? {} : { reason: view.reason.slice(0, ROW_REASON) }),
+            ...(view.status === 'running' ? { runs: runsNow(view) } : {}),
           }
         }),
       )

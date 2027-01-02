@@ -10,9 +10,10 @@ import { rowConfig } from '@system/work'
 import { createFeedback } from '../src/feedback.ts'
 import type { Named } from '../src/names.ts'
 import { readPage } from '../src/page.ts'
+import { lay } from '../src/runs.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
-import { AT, hostStatus, questionOf, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
+import { AT, hostStatus, questionOf, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
 const SERVED = readPage()
@@ -247,8 +248,8 @@ async function page(
       }
       assert.notEqual(options?.method, 'POST', url)
       views.push(url)
-      const { tag, reading, error } = shown as any
-      const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
+      const { tag, reading, error, runsAt } = shown as any
+      const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error, runsAt } : shown)
       await gate.held
       return { ok: true, json: async () => JSON.parse(then) }
     },
@@ -5599,7 +5600,7 @@ const scheduled = (more: object = {}) => ({
   },
 })
 
-test('a view that is being read again is shown with its time, which is said only then, and asked for until the new one is in, one request at a time; a view is asked for again every 5 minutes while it is seen, and when it is seen again old', async () => {
+test('a view that is being read again is shown with its time, which is said only then, and asked for until the new one is in, one request at a time; a view is asked for again every 5 minutes while it is seen, and what runs every minute, and when it is seen again old', async () => {
   const shown: any = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), reading: true }
   const gate: { held?: Promise<unknown> } = {}
   const at = await page(shown, { gate })
@@ -5663,7 +5664,7 @@ test('a view that is being read again is shown with its time, which is said only
   }
   assert.deepEqual(
     at.intervals.map(({ ms }) => ms),
-    [300_000],
+    [300_000, 60_000],
   )
   assert.equal(await asks(at.turnOver), 1)
   at.seen(false)
@@ -5673,6 +5674,52 @@ test('a view that is being read again is shown with its time, which is said only
   at.passTo('2026-01-15T09:06:00.000Z')
   at.seen(false)
   assert.equal(await asks(() => at.seen(true)), 1)
+})
+
+test('each minute a page that is seen asks for what runs, which begins no whole read, and shows it as it came with what was typed in its place; one that is not seen asks when it is seen again', async () => {
+  const shown: any = { ...made(), tag: 'one' }
+  const at = await page(shown)
+  const [whole, minute] = at.intervals.map(({ run }) => run)
+  const asks = async (act: () => unknown) => {
+    const before = at.views()
+    act()
+    await at.settle()
+    return at.viewed().slice(before)
+  }
+  const ask = 'view.json?runs&have=one'
+  at('#goals')
+  // Nothing new draws nothing, also where what runs was read again, and no reading is said.
+  at.byId('view').innerHTML = 'as it stands'
+  at.press({ acc: 'codex/1' })
+  at.dialog().innerHTML = 'as typed'
+  shown.runsAt = '2026-01-15T09:01:00.000Z'
+  minute!()
+  assert.equal(at.byId('sync').textContent, '')
+  await at.settle()
+  assert.deepEqual([at.viewed().at(-1), at.byId('view').innerHTML], [ask, 'as it stands'])
+  // What began is drawn, and the dialog, the focus and the place in the page stay.
+  Object.assign(shown, { tag: 'two' }, lay(made() as never, new Map([[SECOND, { ...workList().works[0]!, title: 'Began now', runs: {} }]])))
+  at.scrolled(70)
+  at.focus({ tagName: 'A', id: 'task-shop/csv', dataset: {}, closest: () => null })
+  const focused: string[] = []
+  at.byId('view').querySelector = (selector: string) => (selector === 'h1' ? null : ({ focus: () => focused.push(selector) } as never))
+  assert.deepEqual(await asks(minute!), [ask])
+  assert.match(at.byId('view').innerHTML, /Began now/)
+  assert.deepEqual([at.dialog().open, at.dialog().innerHTML, at.scrolledTo()], [true, 'as typed', 70])
+  // Both clocks at once are one ask, the one of the whole view.
+  assert.deepEqual(await asks(() => (whole!(), minute!())), ['view.json?have=two'])
+
+  at.passTo('2026-01-15T09:00:50.000Z')
+  await asks(minute!)
+  at.passTo('2026-01-15T09:01:49.000Z')
+  at.seen(false)
+  assert.deepEqual(await asks(minute!), [], 'nobody sees it')
+  assert.deepEqual(await asks(() => at.seen(true)), [], 'seen again within the minute')
+  at.seen(false)
+  at.passTo('2026-01-15T09:01:50.000Z')
+  await asks(minute!)
+  assert.deepEqual(await asks(() => at.seen(true)), ['view.json?runs&have=two'], 'a minute after its last ask')
+  assert.deepEqual(await asks(() => (at.seen(false), at.seen(true))), [])
 })
 
 test('back after an hour, the page says how old its view is while the first request hangs, which ends after a time limit', async () => {

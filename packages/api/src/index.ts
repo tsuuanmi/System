@@ -1279,7 +1279,7 @@ export const operations = {
   }),
   'work.list': operation({
     summary:
-      'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
+      'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project, and a running one with the step that runs and since when. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -1301,6 +1301,11 @@ export const operations = {
               reviews: z.object({ number: count, url: z.string() }).strict().optional(),
               admittedAt: z.string(),
               reason: z.string().optional(),
+              /**
+               * Of a running Work: the step that runs, whether that is the Check, and since when, its earlier tries too; empty
+               * when none runs, also where an Attempt is not confirmed stopped. An ended Work has no `runs`.
+               */
+              runs: z.object({ step: id.optional(), check: z.boolean().optional(), since: z.string().optional() }).strict().optional(),
             })
             .strict(),
         ),

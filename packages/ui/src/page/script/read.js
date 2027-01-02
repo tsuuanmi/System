@@ -23,10 +23,12 @@ const anew = (...how) => {
 }
 
 // Only the answer to the latest request is drawn. A window that is seen asks again soon while the server reads. Such an answer
-// with nothing new draws nothing.
-const load = async (refresh, again, opened) => {
+// with nothing new draws nothing, as one that says only that what runs was read again. `how` is `open`, or `runs` for an ask that begins no whole read.
+const load = async (refresh, again, how) => {
   clearTimeout(timer)
   timer = undefined
+  askedAt = clock()
+  missed = false
   const mine = ++asking
   inflight = true
   if (!again) reading = true
@@ -35,7 +37,7 @@ const load = async (refresh, again, opened) => {
   let next,
     lost = false
   // The answer leaves out the view named here.
-  const query = [refresh ? 'refresh' : opened && 'open', D?.tag && 'have=' + D.tag].filter(Boolean).join('&')
+  const query = [refresh ? 'refresh' : how, D?.tag && 'have=' + D.tag].filter(Boolean).join('&')
   try {
     const got = await within(LONG, async (signal) => {
       const a = await fetch('view.json' + (query && '?' + query), { cache: 'no-store', signal })
@@ -48,7 +50,7 @@ const load = async (refresh, again, opened) => {
     next = { ...D, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
   }
   if (mine !== asking) return
-  const same = again && !renews && JSON.stringify(next) === JSON.stringify(D)
+  const same = again && !renews && JSON.stringify({ ...next, runsAt: D?.runsAt }) === JSON.stringify({ ...D, runsAt: D?.runsAt })
   D = next
   // While a press is on its way its row stays.
   if (renews && !lost && !going.size) {
