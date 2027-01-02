@@ -129,7 +129,7 @@ const taskHtml = (X) => {
       .join(', ')
       .replace(/\$\S+$/, '$& at API prices'),
     facts = [
-      own(SIGNS, t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
+      SIGNS.includes(t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),

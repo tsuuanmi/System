@@ -1,10 +1,10 @@
-/* A task: the dot of its Project, its name and one fact. */
+/* A task: the dot of its Project, its name with its goal below it, and one fact. */
 .card {
   display: flex;
   align-items: center;
   gap: var(--s5);
 }
-.card > .t {
+.card > :is(.t, .names) {
   flex: 1;
 }
 .card > .st {

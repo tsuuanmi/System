@@ -50,13 +50,15 @@ export function view(answers: Answers) {
     answers.shown.flatMap(([id, answer]) => {
       const work = got(`work.show ${id}`, answer)
       if (!work) return []
+      const now = work.steps.find((step) => step.state === 'running')
       const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
       const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
       return [
         [
           id,
           {
-            step: work.steps.find((step) => step.state === 'running')?.id,
+            step: now?.id,
+            since: now?.attempts.find((attempt) => attempt.startedAt !== undefined)?.startedAt,
             running,
             ended,
           },
@@ -137,6 +139,8 @@ export function view(answers: Answers) {
       workflow,
       since: admittedAt,
       step: atCheck ? 'check' : (read?.step ?? step),
+      /** When that step began, its earlier tries too: only a Work read one by one tells. */
+      stepSince: read?.since,
       workers,
       waiting: stuck === undefined && (read?.running.length || gone || step || atCheck) ? undefined : waiting,
       atCheck: atCheck || undefined,

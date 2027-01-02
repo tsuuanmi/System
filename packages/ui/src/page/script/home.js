@@ -109,15 +109,26 @@ const resultRows = (goals) => {
 // the results, then the proposed directions. What was answered here stays until the next read, and until then all keep their place and
 // their goal, with what came since below them.
 const homeRows = () => {
-  const goals = places(),
+  const { goals, loose } = places(),
+    // What has no goal stands by its Project.
+    groups = [
+      ...goals,
+      ...Object.entries(loose).flatMap(([k, T]) =>
+        [...new Set(T.map((t) => t.project))].map((p) => ({
+          row: `${k}-${p}`,
+          title: p || 'No project',
+          topics: T.filter((t) => t.project === p),
+        })),
+      ),
+    ],
     L = [
       ...out().map((r) => ({ id: 'signin-' + r, kind: 'sign', name: title(r), waits: true, r })),
       ...D.asked
         .filter(mine)
         .map((a) => ({ id: askId(a), kind: 'ask', project: a.project, name: brief(a.question), whole: flat(a.question), waits: true, a })),
-      ...resultRows(goals),
+      ...resultRows(groups),
       ...goals
-        .filter((x) => x.direction && (x.state === 'proposed' || S.answered.has('wait-' + x.row)))
+        .filter((x) => x.state === 'proposed' || S.answered.has('wait-' + x.row))
         .map((x) => ({
           id: 'wait-' + x.row,
           kind: 'direction',

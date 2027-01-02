@@ -71,7 +71,7 @@ addEventListener(
 
 renewed()
 let last = location.hash,
-  // The link that was pressed last, such as the heading of a Topic in the calendar or its name in "For you".
+  // The link that was pressed last, such as the heading of a Topic in the calendar or the row of a question that is asked now.
   came
 
 // The page is drawn again while a dialog is open, so the browser may not find what opened it, or it is gone: then the heading has the focus.
@@ -91,21 +91,11 @@ addEventListener(
 const again0 = (page) => {
   const to = S.left[page]
   if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
-  const { x, task } = openIn(places(), to)
-  if (operationAt(to) || x || task) history.replaceState(history.state, '', to)
-}
-
-// The row that leads to what was left, on the way back to `now`: in "For you" the result that was pressed while it still waits.
-const rowOf = ({ t, task, x }, now) => {
-  if (now.t || now.task) return
-  if (!now.x) return x?.row
-  if (now.x !== x) return
-  if (t) return t.results.some((r) => standsForYou(r) && 'from-' + resultKey(r) === came) ? came : 'topic-' + t.key
-  if (task) return taskId({ project: task[0], id: task[1] })
+  if (operationAt(to) || rowIn(openIn(places(), to))) history.replaceState(history.state, '', to)
 }
 
 // Whether this, or else what has the focus, is a row of the list that stands beside what was chosen.
-const onList = (x = document.activeElement) => /^(direction-|other-|unknown-|task-|topic-|off-|well-|schedule$)/.test(x?.id)
+const onList = (x = document.activeElement) => /^(direction-|task-|now-|topic-|off-|well-|schedule$)/.test(x?.id)
 
 addEventListener('hashchange', () => {
   renewed()
@@ -131,14 +121,16 @@ addEventListener('hashchange', () => {
     scrollTo(0, list ? S.top : 0)
     return focusOn((list && left && $(left)) || $('view').querySelector('h1'))
   }
-  if (D?.at && [ASKS, RUNS].includes(last) && at(from) === 'goals') want = came
+  if (D?.at && last === ASKS && at(from) === 'goals') want = came
   else if (same && at(last) === 'operations') {
     const product = productAt(from)
     if (!operationAt()) want = operationAt(from)?.id
     else if (last === LIMITS && product && !onList()) want = 'product-' + product.key
   } else if (same && at(last) === 'goals') {
-    const L = places()
-    if (!wide() || !onList()) want = rowOf(openIn(L, from), openIn(L)) ?? want
+    const all = places(),
+      { t, task, x } = openIn(all)
+    // The way back to the list is to the row of what was left.
+    if (!t && !task && !x && (!wide() || !onList())) want = rowIn(openIn(all, from)) ?? want
   }
   if (same && wide()) {
     if (!onList()) want ??= 'mid'

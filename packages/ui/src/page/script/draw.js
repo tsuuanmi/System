@@ -3,6 +3,9 @@ const bring = () => {
   const s = $(want)
   if (!s) return
   want = undefined
+  // A row in a fold is seen once that is open.
+  const shut = s.closest?.('details:not([open])')
+  if (shut) shut.open = true
   s.scrollIntoView?.()
   s.focus?.({ preventScroll: true })
 }
@@ -37,7 +40,7 @@ const state0 = () => {
 // What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
 const rolls = () => lanes.map($).filter(Boolean)
 
-// How far down the row of what is open stands in the list of goals, where it is seen there.
+// How far down the row of what is open stands in the list of the page Work, where it is seen there.
 const seenAt = (row) => {
   const a = $(row)?.getBoundingClientRect?.(),
     b = $('lane-goals')?.getBoundingClientRect?.()
@@ -71,7 +74,7 @@ const draw = () => {
   // What is a page of its own on a phone names its Project itself.
   const one =
     !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: operationAt()?.project })
-  $('pj').innerHTML = one?.x || one?.task ? '' : projectBar()
+  $('pj').innerHTML = one?.x || one?.t || one?.task ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
   lanes = []

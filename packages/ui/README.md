@@ -48,7 +48,7 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |
 | `names` | `ui/names.json` | The [names file](src/names.ts), a path from the Host home |
-| `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#goals). Needs `serve` |
+| `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#work). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
 | `feedback` | `false` | `true`: [answer research on the page](docs/answer-research.md). Needs `serve` and `schedules` |
 

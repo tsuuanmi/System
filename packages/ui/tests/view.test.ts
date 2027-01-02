@@ -212,6 +212,27 @@ test('a running Work has its step and the Workers at work, and what it waits for
     }).running
     assert.deepEqual([run.step, run.workers, run.waiting], expected, `${waiting} ${steps?.length}`)
   }
+  // The step began with the first of its Attempts that started, which a Work that was not read one by one does not tell.
+  const tried = workShow(RUNNING, [
+    ['implement', 'succeeded', [['succeeded', 'codex/1']]],
+    [
+      'review',
+      'running',
+      [
+        ['lost', 'codex/1'],
+        ['failed', 'codex/1'],
+        ['running', 'codex/1'],
+      ],
+    ],
+  ])
+  for (const [step, attempt, startedAt] of [
+    [0, 0, '2026-01-15T08:10:00.000Z'],
+    [1, 1, '2026-01-15T08:20:00.000Z'],
+    [1, 2, '2026-01-15T08:30:00.000Z'],
+  ] as const)
+    Object.assign(tried.steps[step]!.attempts[attempt]!, { startedAt })
+  assert.equal(made({ shown: [[RUNNING, { result: tried }]] }).running[0].stepSince, '2026-01-15T08:20:00.000Z')
+  assert.equal(made().running.find((run: any) => run.id !== RUNNING)?.stepSince, undefined)
   const work = { ...workShow(RUNNING, two), waiting: stuck('report-0-0') }
   assert.deepEqual(
     detail(work, undefined, ['report-1-0']).steps.map((step) => step.attempts[0]!.status),

@@ -1,5 +1,5 @@
 // What the operator answers on research: the buttons and fields, each only where the view has `feedback`, and the press that sends one.
-// A press is named by what it does and to what: `approve`, `pause` or `direction` (feedback) with the key of a direction, `topic`
+// A press is named by what it does and to what: `approve` or `pause` with the key of a direction, `topic`
 // (feedback) with that of a Topic, an answer with the Topic and the ID of a result, or `start`.
 const takes = (project) => !!D.feedback?.projects.includes(project),
   // An ID of a Topic that the server takes.
@@ -16,13 +16,9 @@ const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
   isUnused = (r) => r.state === 'unused' || !!r.unused || (r.state === 'done' && !!r.unusedFrom && clock() > new Date(r.unusedFrom)),
   // What became of it, in a word.
   stateSays = (r) => (r.state === 'unknown' ? 'State not known' : isUnused(r) ? USE.unused : cap1(r.state)),
-  // Whether a result waits for the operator: it is proposed, or was built and asks whether it was used. Home, a goal and its Topic ask
-  // here alone.
+  // Whether a result waits for the operator: it is proposed, or was built and asks whether it was used. Home and a goal ask here alone.
   asksNowUse = (r) => WAITS.includes(r.kind) && r.state === 'done' && !isUnused(r),
-  waitsNow = (r) => asksNowUse(r) || (WAITS.includes(r.kind) && r.state === 'proposed'),
-  // The number of the results of these Topics that wait, as a row says it.
-  waitingOf = (L) => L.flatMap((t) => t.results).filter(waitsNow).length,
-  waitSays = (c) => (c ? c + ' for you' : '')
+  waitsNow = (r) => asksNowUse(r) || (WAITS.includes(r.kind) && r.state === 'proposed')
 
 const sendButton = (press, words, look) =>
     `<button${look ? ` class="${look}"` : ''} id="send-${e(press)}" data-send="${e(press)}">${words}</button>`,
@@ -85,9 +81,9 @@ const lostRefusals = () => {
     .join('')
 }
 
-// The buttons of a direction, by its state.
+// The buttons of a direction, by its state. What was said of it in a session and refused has no field here to say it again.
 const directionButtons = (d) =>
-  refusedAt((x) => x.project === d.project && x.direction === d.direction && x.kind !== 'feedback') +
+  refusedAt((x) => x.project === d.project && x.direction === d.direction) +
   toldAt(d.key) +
   (!takes(d.project) || d.state === 'unknown'
     ? ''
@@ -97,26 +93,21 @@ const directionButtons = (d) =>
           : sendButton('approve ' + d.key, 'Approve', 'fill') + (d.state === 'proposed' ? sendButton('pause ' + d.key, 'Not now') : ''),
       ))
 
-// The field of a direction or a Topic (`kind`), above what was said before.
-const feedbackHtml = (kind, x, said) => {
-  const k = `${kind} ${x.key}`,
-    id = x.direction ?? x.id
+// The field of a Topic, above what was said before.
+const topicFeedback = (t) => {
+  const k = 'topic ' + t.key,
+    said = [...(t.outline?.feedback || []), ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id)]
   return (
-    refusedAt((y) => y.project === x.project && y.kind === 'feedback' && y[kind] === id) +
-    (takes(x.project) && (kind === 'direction' || isPlain(id))
+    refusedAt((x) => x.project === t.project && x.kind === 'feedback' && x.topic === t.id) +
+    (takes(t.project) && isPlain(t.id)
       ? `<div class="field">${draftField('say-' + k, k, ' aria-label="Feedback" rows="2"')}</div>${buttonRow(sendButton(k, 'Send'))}${toldAt(k)}`
       : '') +
-    [...said]
+    said
       .sort((a, b) => new Date(b.at) - new Date(a.at))
       .map((f) => factRow(asText(f.text), dayOf(f.at)))
       .join('')
   )
 }
-const topicFeedback = (t) =>
-  feedbackHtml('topic', t, [
-    ...(t.outline?.feedback || []),
-    ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
-  ])
 
 // Below a result: its answers while it is proposed, while it is done without a word on its use, or after a press on Change, else that one.
 // Why a press did not go through, also one that the program refused, stands under them, so that no button moves.
@@ -139,7 +130,7 @@ const resultButtons = (r) => {
   )}${no}${isSent(k) ? '' : toldAt(k)}`
 }
 
-// A new direction: its button at the top of the list, and below that the row until the program made it, or the text of one that was refused.
+// A new direction: its button above the goals, and below that the row until the program made it, or the text of one that was refused.
 const newButton = () =>
   D.feedback?.projects.length ? `<p class="new"><button id="begin" data-begin="1">New direction</button></p>${toldAt('start')}` : ''
 const startingRows = () =>
@@ -189,8 +180,7 @@ const pressOf = (press) => {
   const [, verb, project, id] = /^(\w+) ([^/]*)\/(.*)$/.exec(press),
     key = `${project}/${id}`,
     // As much of a title as the server keeps.
-    shown = (title, words, state) => ({ title: title.slice(0, 300), words, state }),
-    feedback = { kind: 'feedback', text: S.draft[press] ?? '' }
+    shown = (title, words, state) => ({ title: title.slice(0, 300), words, state })
   if (verb === 'topic') {
     const t = forest()
       .flatMap(([, L]) => L)
@@ -198,12 +188,16 @@ const pressOf = (press) => {
     return {
       thing: press,
       draft: press,
-      body: { project, ...feedback, topic: id, shown: shown(t.title, 'Send', t.outline ? farOf(t.outline).slice(0, 300) : '') },
+      body: {
+        project,
+        kind: 'feedback',
+        text: S.draft[press] ?? '',
+        topic: id,
+        shown: shown(t.title, 'Send', t.outline ? farOf(t.outline).slice(0, 300) : ''),
+      },
     }
   }
   const d = studied().directions.find((x) => x.project === project && x.direction === id)
-  if (verb === 'direction')
-    return { thing: press, draft: press, body: { project, ...feedback, direction: id, shown: shown(d.title, 'Send', d.state) } }
   if (verb === 'approve' || verb === 'pause') {
     const words = verb === 'approve' ? 'Approve' : d.state === 'proposed' ? 'Not now' : 'Pause'
     return { thing: key, body: { project, kind: verb, direction: id, shown: shown(d.title, words, d.state) } }

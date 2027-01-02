@@ -16,10 +16,9 @@ const S = {
   answered: new Map(),
   rows: new Map(),
   top: 0,
-  // The goal, and the thing that is off, that stand beside the list by themselves, by their rows.
-  goal: '',
+  // The thing that is off and stands beside the list by itself, by its row.
   off: '',
-  // The row of what was last opened beside the list of goals, by which a new one is brought into view, and where a task of these stood.
+  // The row of what was last opened beside the list of the page Work, by which a new one is brought into view, and the group where a task stood.
   row: '',
   part: '',
   left: {},
@@ -34,10 +33,13 @@ const S = {
 }
 
 // The calendar of the questions; and an address that begins with `#tasks` or `#research`, or names a task alone: it leads to the same thing on
-// Goals, and the questions to the calendar.
+// the page Work, as that of what runs does, and the questions to the calendar.
 const ASKS = '#operations?schedule',
   renewed = () => {
-    const to = location.hash.replace(/^#research\?questions$/, ASKS).replace(/^#(?:(?:research|tasks)(?=\?|$)|(?=\?task=))/, '#goals')
+    const to = location.hash
+      .replace(/^#research\?questions$/, ASKS)
+      .replace(/^#operations\?running$/, '#goals')
+      .replace(/^#(?:(?:research|tasks)(?=\?|$)|(?=\?task=))/, '#goals')
     if (to !== location.hash) history.replaceState(history.state, '', to)
   }
 

@@ -42,8 +42,8 @@
   white-space: nowrap;
 }
 
-/* What is recommended: one line, in each layout below its question. */
-.rec {
+/* Below the name of a task its goal, and below that of a question its Topic: one line. */
+.sub {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;

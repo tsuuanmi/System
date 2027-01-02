@@ -44,10 +44,6 @@ const act = {
     readWorks(P, v === 'again' || (P.failed && P.again))
   },
   close: () => $('dlg').close(),
-  wait: (k) => {
-    const a = D.asked.find((x) => askId(x) === k)
-    if (a) show(askPane(a))
-  },
   // A row of Home, which opens beside the list; on a phone it is a link. And the rest of the results of a goal there.
   open: (id) => pick({ kind: 'row', key: id }),
   rest: unfold,
