@@ -57,6 +57,8 @@ export interface Tasks {
   knows(project: string): boolean
   /** With `given`, as a device is told it that is given these Projects. */
   history(params: Params<'todo.history'>, given?: readonly string[]): Result<'todo.history'>
+  /** Each answer of the operator that a list holds, also of an item that was removed; no question that was withdrawn. `n` is its place among the changes of the item. */
+  answers(): { project: string; item: string; n: number; at: string }[]
   /** `machine` is the other machine that asks, for this and for `change`. */
   add(params: Params<'todo.add'>, machine?: string): Promise<Item>
   /** The item as it is then, or as it was when it was removed. What changes nothing is not kept. An empty goal takes away none that a device which is given the Projects `given` is not told of. */
@@ -138,6 +140,7 @@ export function seenBy(tasks: Tasks, given: readonly string[]): Tasks {
     ...tasks,
     lists: () => new Map([...tasks.lists()].map(([project, items]) => [project, items.map((item) => bare(project, item))])),
     history: (params) => tasks.history(params, given),
+    answers: () => tasks.answers().filter(({ project }) => given.includes(project)),
     change: async (params, machine) => {
       const changed = await tasks.change(params, machine, given)
       return { ...changed, item: bare(params.project, changed.item) }
@@ -237,6 +240,10 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
       const next = after + changes.length
       return { project, id, changes, ...(next < all.length ? { next } : {}) }
     },
+    answers: () =>
+      [...table.entries()].flatMap(([, { project, id, changes }]) =>
+        changes.flatMap(({ at, answered }, n) => (answered?.answer === undefined ? [] : [{ project, item: id, n, at }])),
+      ),
     add: ({ project, id, before, after, ...fields }, machine) =>
       inTurn(async () => {
         const list = ranked().get(project) ?? []

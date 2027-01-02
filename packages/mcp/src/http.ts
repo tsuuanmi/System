@@ -1,7 +1,8 @@
 /**
  * MCP over HTTP, streamable HTTP, for the devices that settings name: those of the `mcp` row, and those of
  * `bin/gateway.ts`. Each request is judged by itself: it has to be under the path, where there is one, and to carry the
- * token of a device. It is then answered by the server made for that device.
+ * token of a device. It is then answered by the server made for that device, until the last day of the token is over: a
+ * stream of events or a long wait is one request, and ends then.
  */
 import crypto from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -9,6 +10,9 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createMcpHandler, type McpHttpHandler, type McpServer } from '@modelcontextprotocol/server'
 import { today, type Entry } from './row.ts'
+
+/** How often an open request is looked at, so that one on which nothing is sent ends too. */
+const LOOK_MS = 5000
 
 /**
  * The device whose token `header`, an `Authorization` header, carries. Every entry is compared, in a time that does not
@@ -52,10 +56,25 @@ export function createHttp<D extends Entry>(path: string | undefined, devices: D
     if (path !== undefined && url !== `/${path}` && !url.startsWith(`/${path}/`)) return refuse(response, 403)
     const device = deviceOf(devices, request.headers.authorization, today())
     if (!device) return refuse(response, 401)
+    const isOver = () => today() > device.until
+    // The end of the response ends what the handler does for it.
+    const end = () => (response.headersSent ? response.destroy() : refuse(response, 401))
+    const looking = setInterval(() => isOver() && end(), LOOK_MS)
+    response.once('close', () => clearInterval(looking))
     const answered = await handlers.get(device)!.fetch(asFetch(request, response))
+    if (isOver()) return void end()
     response.writeHead(answered.status, Object.fromEntries(answered.headers))
-    if (answered.body) await pipeline(Readable.fromWeb(answered.body as import('node:stream/web').ReadableStream), response)
-    else response.end()
+    if (!answered.body) return void response.end()
+    await pipeline(
+      Readable.fromWeb(answered.body as import('node:stream/web').ReadableStream),
+      async function* (parts: AsyncIterable<Uint8Array>) {
+        for await (const part of parts) {
+          if (isOver()) throw new Error('the last day of the token is over')
+          yield part
+        }
+      },
+      response,
+    )
   }
   return createHttpServer((request, response) => {
     // What fails here is this one request: a client that went away, or a request that no `Request` can hold.
