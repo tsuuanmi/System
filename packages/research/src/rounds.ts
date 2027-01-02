@@ -3,14 +3,14 @@
  * else asked under the Topic, and once every answer is there has it judged by a Work and carries that answer out (`judge.ts`). Beside the
  * rounds a Work writes the report of what stands (`report.ts`), and the best of what came of it is offered (`outcomes.ts`). `flow.yml`
  * of the Project says that the Host does it, and `state/<topic>.json` is what is remembered of a Topic. This is the one reader and
- * writer of both, and the one of the Host that changes an outline or writes a report into `learning/<topic>.yml`.
+ * writer of both, and the one of the Host that writes a report into `learning/<topic>.yml`. A look begins with what the operator said
+ * and approved (`words.ts`).
  * Its caller gives it the Works. It reads and writes files in turn, so it runs in a thread of its own (`turn.ts`).
  */
 import { lstatSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Result } from '@system/api'
 import { topicIn } from '@system/api/questions'
-import { Document, visit } from 'yaml'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls } from './files.ts'
@@ -37,9 +37,10 @@ import {
 import { hold, listsOf, newOf, offer, yamlOf } from './outcomes.ts'
 import { MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, keyOf, lackOf, planOf, said, stepKeyOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
-import { append, writeWhole } from './records.ts'
+import { append, edited, writeWhole } from './records.ts'
 import { basisOf, refusalOf, reportOf, reportTask, type Basis, type Given, type Proposed } from './report.ts'
 import type { Row } from './results.ts'
+import { carryApproved, carryWords } from './words.ts'
 
 const HOUR_MS = 3_600_000
 /** How long a round waits for an answer after a Worker began on it, and a Schedule's Question for a round. */
@@ -235,6 +236,10 @@ export interface Host {
   reports(work: string): Promise<Answer['reports']>
   /** Marks the results as handled, but for one that has a mark. */
   mark(order: { works: string[]; note: string }): Promise<{ refused?: string }>
+  /** Puts an item on the work list of the Project, or finds it there. */
+  list(item: { project: string; id: string; title: string; note: string }): Promise<{ refused?: string }>
+  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. */
+  finished(order: { project: string; items: string[] }): Promise<{ done: Record<string, string> } | { refused: string }>
 }
 export interface JudgeOrder {
   key: string
@@ -313,19 +318,12 @@ function outlineBytes(research: string, topic: string): Buffer {
 }
 /** The text of an outline with the changes, or nothing where it has them. One that the readers of the outline could not take is refused. */
 function outlineWith(bytes: Buffer, changes: Changes): string | undefined {
-  const { document: found, value } = parsed(bytes.toString(), 'the outline')
-  if (!isMap(value)) throw refused('the outline is not a YAML map')
-  let linked = false
-  visit(found, { Alias: () => ((linked = true), visit.BREAK) })
-  // A node that stands in two places is written out in each, so that a change of the one leaves the other.
-  const document = linked ? new Document(value, { aliasDuplicateObjects: false }) : found
-  const places = placesOf(judgeable(value), changes)
-  if (!places.length) return undefined
-  for (const { path, value } of places) value === undefined ? document.deleteIn(path) : document.setIn(path, document.createNode(value))
-  // In quotes, for another reader of YAML can take a day or a `no` without them for something else. What stood there keeps its form.
-  const contents = document.toString({ lineWidth: 0, defaultStringType: 'QUOTE_DOUBLE', defaultKeyType: 'PLAIN' })
-  if (Buffer.byteLength(contents) > MOST_FILE) throw refused(`the outline would be over ${MOST_FILE / 1024 / 1024} MiB`)
-  outlineOf('', mapOfText(contents), 'x.yml')
+  const contents = edited(bytes.toString(), 'the outline', (document, value) => {
+    const places = placesOf(judgeable(value), changes)
+    for (const { path, value } of places) value === undefined ? document.deleteIn(path) : document.setIn(path, document.createNode(value))
+    return places.length > 0
+  })
+  if (contents !== undefined) outlineOf('', mapOfText(contents), 'x.yml')
   return contents
 }
 function mapOfText(contents: string): Record<string, unknown> {
@@ -1016,6 +1014,21 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
       // All the files of the Project are read for it: once a look, and only when a Topic asks.
       const shown = () => (said ??= createInbox(home, 'session').shown(project))
       const own: string[] = []
+      /** What keeps a part of the look from its end, which stops no Topic. */
+      const left: string[] = []
+      const quietly = async (what: string, run: () => unknown) => {
+        let why: string | undefined
+        try {
+          const kept = await run()
+          if (isText(kept)) why = kept
+        } catch (error) {
+          why = whyOf(error)
+        }
+        if (why !== undefined) left.push(`${what}: ${why}`)
+      }
+      const mask = maskOf([], host.names)
+      await quietly('a word of the operator is not carried out yet', () => carryWords(research, host.now(), mask))
+      await quietly('what was approved is not all on the work list', () => carryApproved(research, project, host, mask))
       for (const file of ymls(below(research, 'topics'))) {
         const topic = file.slice(0, -'.yml'.length)
         if (!isPlain(topic)) continue
@@ -1028,12 +1041,9 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
           stands.set(key, whyOf(error))
         }
       }
-      try {
-        // An answer may have made room, and a judgement changed a level, whether or not a report was written.
-        offer(research, timeOf(host))
-      } catch (error) {
-        for (const key of own) stands.set(key, [stands.get(key), `what came of the reports is not sorted: ${whyOf(error)}`].filter(isText).join('; '))
-      }
+      // An answer may have made room, and a judgement changed a level, whether or not a report was written.
+      await quietly('what came of the reports is not sorted', () => offer(research, timeOf(host)))
+      if (left.length) for (const key of own) stands.set(key, [stands.get(key), ...left].filter(isText).join('; '))
     } catch (error) {
       stands.set(project, whyOf(error))
     }

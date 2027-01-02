@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test'
 import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
-import { asking, listWrites } from '../src/items.ts'
+import { approvedLists, asking, listWrites } from '../src/items.ts'
 import { status, todoList, type Sources } from '../src/status.ts'
 import type { Tasks } from '../src/tasks.ts'
 import { listed, memoryTasks } from './fixtures/tasks.ts'
@@ -1118,4 +1118,58 @@ test('a Project that project.list gives has a list, empty without an item, and o
     [without.items.map(({ project }) => project), without.unknown],
     [['gone', 'repo', 'bare'], 'projects in the Host home is a link or no directory'],
   )
+})
+
+test('an approved result of research is one item, and it is done by a merged pull request, a release or a word by hand, never by a Work that only read', async (t) => {
+  const works = [
+    record(1, { status: 'succeeded' }),
+    record(2, { status: 'succeeded' }, { admitted: change, later: [published(1)] }),
+    record(3, { status: 'succeeded' }, { admitted: change, later: [published(2)] }),
+  ]
+  const id = (n: number) => works[n - 1]!.view.id
+  const { sources, github } = board(t, works, [
+    { number: 1, state: 'MERGED', mergedAt: at(2 * HOUR), mergeCommit: { oid: commit } },
+    { number: 2, state: 'OPEN' },
+  ])
+  const tasks = sources.tasks as Tasks
+  mkdirSync(join(sources.home, 'projects', 'repo'), { recursive: true })
+  const { older, ahead } = releaseAt(sources.root)
+  const lists = approvedLists(sources.home, sources.root, sources.work, () => tasks)
+  const item = { project: 'repo', id: 'research-o1', title: 'Use the warm table', note: 'Approved' }
+  await Promise.all([lists.add(item), lists.add(item)])
+  await lists.add({ ...item, title: 'Another title' })
+  assert.deepEqual(
+    tasks
+      .lists()
+      .get('repo')!
+      .map(({ id, title, note, when }) => ({ id, title, note, when })),
+    [{ id: 'research-o1', title: 'Use the warm table', note: 'Approved', when: 'next' }],
+  )
+  await assert.rejects(lists.add({ ...item, id: 'research-o2', title: '' }), /the work list does not take the title of an item$/)
+  await assert.rejects(lists.add({ ...item, project: 'nowhere' }), /nowhere/)
+
+  await todo(
+    sources,
+    'repo',
+    `items:
+  - { id: read, title: T, when: next, works: [${id(1)}] }
+  - { id: read-and-merged, title: T, when: next, works: [${id(1)}, ${id(2)}] }
+  - { id: merged, title: T, when: next, works: [${id(2)}] }
+  - { id: open, title: T, when: next, works: [${id(3)}] }
+  - { id: by-hand, title: T, when: next, done: 2026-12-30 }
+  - { id: reopened, title: T, when: next, done: 2026-12-30, works: [${id(3)}] }
+  - { id: serves, title: T, when: next, release: ${older} }
+  - { id: ahead, title: T, when: next, release: ${ahead} }
+  - { id: unasked, title: T, when: next, done: 2026-12-30 }
+`,
+  )
+  const asked = ['read', 'read-and-merged', 'merged', 'open', 'by-hand', 'reopened', 'serves', 'ahead', 'gone']
+  const done = await lists.finished('repo', asked)
+  assert.deepEqual(Object.keys(done).sort(), ['by-hand', 'merged', 'read-and-merged', 'serves'])
+  assert.deepEqual([done.merged, done['by-hand']], [at(2 * HOUR), '2026-12-30'])
+  assert.deepEqual(await lists.finished('empty', asked), {})
+  updateState(github, (state) => {
+    state.mode = 'unreachable'
+  })
+  assert.deepEqual(Object.keys(await lists.finished('repo', asked)).sort(), ['by-hand', 'serves'], 'what the git host does not say is not done')
 })

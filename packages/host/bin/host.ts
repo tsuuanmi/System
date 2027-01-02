@@ -21,6 +21,7 @@ import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers, listReads, mountedOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
+import { approvedLists } from '../src/items.ts'
 import { openLastUse } from '../src/last-use.ts'
 import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
 import { handlersFor } from '../src/machines.ts'
@@ -221,7 +222,7 @@ if (!report.ready) {
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule or a Topic asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
-ctx.get('researchFlow')?.start()
+ctx.get('researchFlow')?.start(approvedLists(home, ROOT, ctx.work, () => mountedOf(ctx)('tasks')))
 // What runs beside the Host too: `check` above, the trial of an update among them, starts no page and no MCP server.
 for (const service of ['dashboard', 'mcpAccess']) (ctx.get(service) as Beside | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.

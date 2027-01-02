@@ -10,7 +10,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 
 1. The row `ui` starts the page as a process beside the Host.
 2. `tailscale serve` gives it an HTTPS address inside your tailnet. The server asks the Host.
-3. A press that stores a login changes files of the Host. A press on Research leaves a file, which a program outside the Host takes.
+3. A press that stores a login changes files of the Host. A press on Research leaves a file, which the Host takes where the Project is given to it, else a program outside it.
 
 ## Contract
 

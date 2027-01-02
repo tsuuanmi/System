@@ -52,7 +52,7 @@ The Host writes when a client asks: what the operator said on research, a new Pr
 
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 
-The dashboard shows `research/` too ([its form](../../research/src/learning.ts)). There the dashboard, with its setting `feedback`, and the Host, for `research.say`, leave [a file for each thing the operator said](../../ui/docs/answer-research.md#the-file-of-a-press) in `inbox/`, which waits for a program outside the Host: delete none that waits.
+The dashboard shows `research/` too ([its form](../../research/src/learning.ts)). There the dashboard, with its setting `feedback`, and the Host, for `research.say`, leave [a file for each thing the operator said](../../ui/docs/answer-research.md#the-file-of-a-press) in `inbox/`, which waits for [the Host or a program outside it](../../research/docs/directions.md#when-the-host-carries-a-word-out): delete none that waits.
 
 ## The last use of each operation
 

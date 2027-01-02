@@ -15,8 +15,8 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 | A result of development or operations that is done, at its Topic | **Used** or **Not used**. After seven days without a press it says "Not used" and keeps both ([how that is counted](../../research/docs/directions.md#hand-in-what-the-operator-said)) |
 | An answered result | **Change**, which brings its buttons back. An insight that is done has none |
 
-- **A press shows at once,** on Research and Home, though it is done only when the program took its file. A new direction is a row "Starting" until then.
-- **"was not carried out"** at a thing means that the program refused the press. It stands there for a week or until a later press about the same thing. A new direction keeps its text there: copy it to start it again. The reason is in the file. While `inbox/taken/` cannot be read, no refusal is told, for a later press may have ended it: the list says that the folder was left out.
+- **A press shows at once,** on Research and Home, though it is done only when its file was taken. A new direction is a row "Starting" until then.
+- **"was not carried out"** at a thing means that the press was refused. It stands there for a week or until a later press about the same thing. A new direction keeps its text there: copy it to start it again. The reason is in the file. While `inbox/taken/` cannot be read, no refusal is told, for a later press may have ended it: the list says that the folder was left out.
 - **What you typed stays** until it was sent, as long as the page is not loaded anew. A text has at most 1,000 characters.
 - **"This changed since the page was read"** means that the title or the state is another one now. Nothing was kept: look again, then press again.
 - **"Some of your answers on Research were not read"** on Home means that `inbox/` or a file that waits in it cannot be read. What you answered then stands as if you had not. The list of Research and the page of a Topic name the file and say why.
@@ -46,4 +46,4 @@ Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host
 
 `shown` is what stood there when it was pressed: the title, up to 300 characters, the words on the button and the state. The state of a Topic says how far its outline is, and is empty in a file of a session.
 
-A program outside the Host takes the files. It moves each under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. An approval or a pause holds for the [rounds that the Host asks](../../research/docs/rounds.md#what-a-look-does) while it waits too. Without such a program the presses wait, and with 50 waiting in a Project neither the page nor a session leaves more there.
+In a Project that is [given to the Host](../../research/docs/rounds.md#give-a-project-to-the-host) the Host [takes the files](../../research/docs/directions.md#when-the-host-carries-a-word-out) at its next look, in another one a program outside the Host. Each is moved under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. Where neither does it the presses wait, and with 50 waiting in a Project neither the page nor a session leaves more there.

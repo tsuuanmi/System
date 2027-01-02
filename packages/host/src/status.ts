@@ -443,18 +443,11 @@ const wantedOf = (pulls: Linked['pulls']) => {
 }
 
 /**
- * The state of each of these items of a Project, as `todo.list` gives it. The git host is asked only for their pull
+ * How each of these items of a Project stands, as `todo.list` gives it. The git host is asked only for their pull
  * requests and those of the items that they wait for in `list`, the whole list; with `waitMs`, an answer that takes longer
  * is not waited for, and what needs it is unknown.
  */
-export async function itemStates(
-  root: string,
-  facts: Facts,
-  project: string,
-  items: readonly Item[],
-  list: readonly Item[],
-  waitMs?: number,
-): Promise<Pick<Stated, 'state' | 'because' | 'asks'>[]> {
+export async function standsOf(root: string, facts: Facts, project: string, items: readonly Item[], list: readonly Item[], waitMs?: number): Promise<Stated[]> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
   const linkedTo = linkerOf(oldestFirst(facts))
@@ -469,10 +462,11 @@ export async function itemStates(
   ])
   const lookup: Lookup = host?.lookup ?? (() => ({ unknown: 'the git host did not answer in time' }))
   const states = statesOf(rows, { repository, lookup, serves })
-  return items.map((item) => {
-    const { state, because, asks } = states.get(item)!
-    return { state, because, ...(asks ? { asks } : {}) }
-  })
+  return items.map((item) => states.get(item)!)
+}
+/** The state of each of these items, as the answer of a write gives it. */
+export async function itemStates(...given: Parameters<typeof standsOf>): Promise<Pick<Stated, 'state' | 'because' | 'asks'>[]> {
+  return (await standsOf(...given)).map(({ state, because, asks }) => ({ state, because, ...(asks ? { asks } : {}) }))
 }
 
 type List = Status['todo']['items'][number]['list']

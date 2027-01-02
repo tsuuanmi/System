@@ -1,11 +1,11 @@
 /**
  * What the operator says on research: a new direction, its approval or pause, feedback, and what is to come of a result. The one
  * writer of it, for the dashboard and for the operation `research.say`. Each word is one file
- * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is kept. A program outside the Host
- * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
- * then what is read is given as if it was done, so that a press shows at once and after a reload, and the rounds (`rounds.ts`) follow
- * it. A press that the program refused is told for a week or until a later one about the same thing, without the reason of the file. While
- * `inbox/taken/` cannot be read none is told, but that is.
+ * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is kept. The next look of the Host at a Project
+ * that is given to it (`words.ts`), and for another one a program outside the Host, does what the file says and moves it to
+ * `inbox/taken/` or `inbox/refused/` with `taken` added. Until then what is read is given as if it was done, so that a press shows at
+ * once and after a reload, and the rounds (`rounds.ts`) follow it. A press that was refused is told for a week or until a later one about
+ * the same thing, without the reason of the file. While `inbox/taken/` cannot be read none is told, but that is.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,7 +15,7 @@ import { answeredAt, eachProject, isBuilt, isPlain, isText, isTime, readLearning
 
 /** The most files that wait in one `inbox/`. */
 export const MOST_WAITING = 50
-/** As many characters as the program keeps of a text. */
+/** As many characters as are kept of a text. */
 export const MOST_TEXT = 1000
 /** How much of a title, or of a state in words, a file holds. */
 export const MOST_SHOWN = 300
@@ -52,7 +52,7 @@ type Act =
   | { kind: 'feedback'; topic: string; text: string }
   | { kind: 'answer'; outcome: string; topic: string; said: string }
 /** `words` is what stood on the button. */
-type Press = Act & { id: string; at: string; words?: string }
+export type Press = Act & { id: string; at: string; words?: string }
 /** What stood there when it was said. */
 export interface Shown {
   title: string
@@ -102,9 +102,17 @@ export interface Feedback {
   refused: ({ project: string } & Press)[]
 }
 
+/** Of a file that holds no press: `value` is what it holds, and nothing where that is not known. */
+export class NoPress extends Refused {
+  readonly value: unknown
+  constructor(value: unknown) {
+    super('is no press of the page')
+    this.value = value
+  }
+}
 /** The press that a file holds: its fields that are known here. */
-function pressOf(value: unknown): { press: Press; taken?: string } {
-  const none = refused('is no press of the page')
+export function pressOf(value: unknown): { press: Press; taken?: string } {
+  const none = new NoPress(value)
   if (!isMap(value)) throw none
   const { id, at, kind, taken, shown } = value
   const text = (key: string) => {
@@ -125,8 +133,25 @@ function pressOf(value: unknown): { press: Press; taken?: string } {
   return { press: { id, at, ...act(), ...words }, ...(isMap(taken) && isTime(taken.at) ? { taken: taken.at } : {}) }
 }
 
+/** The names of the files of a directory that can hold a press. */
+export const pressFiles = (directory: string) => readdirSync(directory).filter((name) => name.endsWith('.json'))
+/** The press of a file with all that the file holds, or nothing where it is gone. */
+export function readPress(path: string): (ReturnType<typeof pressOf> & { value: Record<string, unknown> }) | undefined {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  // Taken since it was listed.
+  if (!stat) return undefined
+  if (!stat.isFile()) throw refused('is a link or no file')
+  const bytes = read(path, '')?.bytes
+  if (!bytes) return undefined
+  let value: unknown
+  try {
+    value = JSON.parse(bytes.toString())
+  } catch {}
+  return { ...pressOf(value), value: value as Record<string, unknown> }
+}
+
 /** The state of a direction once the press on it is carried out. */
-const STATE = { approve: 'approved', pause: 'paused' }
+export const STATE = { approve: 'approved', pause: 'paused' }
 
 /** What a press is about, by which a later one is told from one about another thing: what is said of a direction is not its state. */
 const aboutOf = (press: Press) =>
@@ -140,15 +165,16 @@ const aboutOf = (press: Press) =>
           : `feedback on direction ${press.direction}`
         : `direction ${press.direction}`
 
-const byTime = (a: Press, b: Press) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1)
+/** The order in which the words were said: of two at one time the name of the file decides. */
+export const byTime = (a: { at: string; file: string }, b: { at: string; file: string }) => Date.parse(a.at) - Date.parse(b.at) || (a.file < b.file ? -1 : 1)
 
 /** `by` is the way the words came: each file says it. */
 export function createInbox(home: string, by: 'dashboard' | 'session', { now = Date.now }: { now?: () => number } = {}) {
   /** The presses of a directory, the oldest first. With `since` only files that were changed after it, the newest of them where they are many. */
   function pressesIn(left: Learning['refused'], project: string, directory: string | undefined, part: string, since?: number) {
-    const found: ReturnType<typeof pressOf>[] = []
+    const found: (ReturnType<typeof pressOf> & { at: string; file: string })[] = []
     if (directory === undefined) return found
-    let files = readdirSync(directory).filter((name) => name.endsWith('.json'))
+    let files = pressFiles(directory)
     if (since !== undefined)
       files = files
         .flatMap((file) => {
@@ -159,20 +185,10 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
         .map(({ file }) => file)
     for (const file of files.slice(0, MOST_LISTED).sort())
       tried(left, project, `${part}/${file}`, () => {
-        const path = join(directory, file)
-        const stat = lstatSync(path, { throwIfNoEntry: false })
-        // Taken since it was listed.
-        if (!stat) return
-        if (!stat.isFile()) throw refused('is a link or no file')
-        const bytes = read(path, '')?.bytes
-        if (!bytes) return
-        let value: unknown
-        try {
-          value = JSON.parse(bytes.toString())
-        } catch {}
-        found.push(pressOf(value))
+        const one = readPress(join(directory, file))
+        if (one) found.push({ ...one, at: one.press.at, file })
       })
-    return found.sort((a, b) => byTime(a.press, b.press))
+    return found.sort(byTime)
   }
 
   /** Puts a press that waits into what the files say. */
@@ -182,8 +198,7 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
       const result = research.results.find((one) => one.project === project && one.topic === press.topic && one.id === press.outcome)
       if (!result) return
       // One that was built meanwhile takes only a word on its use: an approval from before is none.
-      const answers = answersOf(result)
-      if ((result.state === 'done' || answers === USE) && !Object.hasOwn(answers, press.said)) return
+      if (!Object.hasOwn(resultTakes(result), press.said)) return
       result.state = press.said
       delete result.unused
       answeredAt.set(result, press.at)

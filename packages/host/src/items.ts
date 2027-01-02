@@ -3,10 +3,11 @@
  * its Project or a topic. Each request of a client to submit a Work is held to it here, of this machine and of another
  * one; a Schedule asks the work service itself and is not.
  */
-import { ApiError, projectName, type Handlers, type Params } from '@system/api'
+import { ApiError, operations, projectName, type Handlers, type Params } from '@system/api'
+import type { WorkLists } from '@system/research/flow'
 import type { Client, WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
-import { itemStates, line, requireProject } from './status.ts'
+import { itemStates, line, requireProject, standsOf } from './status.ts'
 import type { Item, Tasks } from './tasks.ts'
 
 /** The most that a refusal waits for the git host, and a question or an answer before it is kept and once more after. */
@@ -49,6 +50,39 @@ export function listWrites(
       requireProject(home, work.facts(), tasks(), params.project)
       const { item, ...changed } = await tasks().change(params, machine)
       return { ...changed, item: await stated(params.project, item) }
+    },
+  }
+}
+
+/** The work lists for the results of research that the operator approved, each of which is one item. */
+export function approvedLists(home: string, root: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks): WorkLists {
+  const has = (project: string, id: string) => (tasks().lists().get(project) ?? []).some((one) => one.id === id)
+  return {
+    async add(item) {
+      const { project, id } = item
+      requireProject(home, work.facts(), tasks(), project)
+      const { data, error } = operations['todo.add'].params.safeParse({ ...item, when: 'next' })
+      if (!data) throw refused(`the work list does not take the ${error.issues[0]!.path.join('.')} of an item`)
+      try {
+        await tasks().add(data)
+      } catch (error) {
+        // An earlier look, or another client, put it there.
+        if (!has(project, id)) throw error
+      }
+    },
+    async finished(project, ids) {
+      const list = tasks().lists().get(project) ?? []
+      const items = list.filter(({ id }) => ids.includes(id))
+      if (items.length === 0) return {}
+      const stands = await standsOf(root, work.facts(), project, items, list, WAIT_MS)
+      return Object.fromEntries(
+        items.flatMap(({ id, done, release }, n) => {
+          const { state, doneAt, merged } = stands[n]!
+          // A Work that changes no repository ends its item too: what it read is not what was approved.
+          const isBuilt = done !== undefined || release !== undefined || Boolean(merged?.length)
+          return state === 'done' && isBuilt ? [[id, doneAt!]] : []
+        }),
+      )
     },
   }
 }

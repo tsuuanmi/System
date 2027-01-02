@@ -18,7 +18,7 @@ import { answer as reportWith, INSIGHT, NOTE, OUTCOME } from './support/report.t
 /** Long enough for some turns, which this Host makes each second. */
 const SOME_TURNS_MS = 3500
 
-test('a Host that is given a Project sends what the day allows of the waiting Questions, takes in the answers and tells the round, and one that is not given it leaves it alone', {
+test('a Host that is given a Project sends what the day allows of the waiting Questions, takes in the answers, tells the round and puts what was approved on the work list, and one that is not given it leaves it alone', {
   timeout: 300_000,
 }, async (t) => {
   const home = realpathSync(temporaryHome('system-flow-'))
@@ -200,6 +200,36 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   await until('the Work is found again', async () => state().rounds[1].questions[0].work === admitted)
   assert.equal((await works()).length, 4)
   assert.equal(readFileSync(join(research, 'events.jsonl'), 'utf8').trim().split('\n').length, 4)
+
+  // What the operator approves is one item of the work list, also after a stop between the item and the outcome.
+  const listed = async () => (await ask('todo.list', { project: 'garden' })).items.map(({ id, title, state }) => [id, title, state])
+  const outcomes = () => parse(readFileSync(join(research, 'outcomes.yml'), 'utf8'))
+  const { results: offered } = await ask('direction.list', { project: 'garden' })
+  const { seen } = offered.find(({ id }) => id === 'O1')!
+  await ask('research.say', { project: 'garden', kind: 'answer', topic: 'tables', result: 'O1', said: 'approved', seen: seen! })
+  await until('it is on the list', async () => outcomes()[0].item === 'research-o1')
+  const item = ['research-o1', 'Print it.', 'to do']
+  assert.deepEqual(await listed(), [item])
+  const { changes } = await ask('todo.history', { project: 'garden', id: 'research-o1' })
+  assert.deepEqual(
+    changes.map(({ set }) => [set?.when, set?.note?.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d/, 'then')]),
+    [['next', 'Approved then UTC, result O1 of the Topic tables. Why: none Measure: none']],
+  )
+  host.child.kill('SIGKILL')
+  await host.exited
+  const [{ item: _item, ...first }, ...others] = outcomes()
+  put('outcomes.yml', [first, ...others])
+  host = await serve()
+  await until('it is found again', async () => outcomes()[0].item === 'research-o1')
+  assert.deepEqual(await listed(), [item])
+  // A Work that only read something ends the item, and builds nothing.
+  await ask('work.submit', { workflow: 'research', project: 'garden', item: 'research-o1', reports: 1, task: { ...task(8), title: 'Who prints it?' } })
+  await until('the item is done', async () => (await listed())[0]![2] === 'done')
+  await sleep(SOME_TURNS_MS)
+  assert.equal(outcomes()[0].state, 'approved')
+  await ask('todo.change', { project: 'garden', id: 'research-o1', done: new Date().toISOString().slice(0, 10) })
+  await until('the outcome is done', async () => outcomes()[0].state === 'done')
+  assert.match(outcomes()[0].done_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
 
   // A state that cannot be read is told at once, and a flow.yml that cannot be is among what is not known.
   put('state/tables.json', '{"secret')

@@ -107,7 +107,13 @@ export function reportTask(
     const says = masked`${key} (${said(one.point)}, opened ${said(one.day)}): ${said(one.says)}`
     return `${says}\n   > ${first(mask(said(one.quote)), QUOTED)}\n   Source: ${hidden.get(source) ?? source}${weak}${wider}`
   })
-  const open = (value: unknown) => (typeof value === 'string' ? mask(value) : (value ?? null))
+  /** As it is written, with what is private taken out of each text in it, also where that is a number by itself. */
+  const open = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(open)
+    if (isMap(value)) return Object.fromEntries(Object.entries(value).map(([key, one]) => [mask(key), open(one)]))
+    const text = typeof value === 'number' ? String(value) : value
+    return typeof text !== 'string' || mask(text) === text ? (value ?? null) : mask(text)
+  }
   const before = told.filter(isMap).map((one) => Object.fromEntries(['id', 'topic', 'kind', 'what', 'state'].map((key) => [key, open(one[key])])))
   const trials = rounds.flatMap(({ measure }) => (Array.isArray(measure) ? measure.map(open) : []))
   return {
@@ -240,24 +246,76 @@ const FORBIDDEN: [what: string, form: RegExp][] = [
   ['HTML', /<[a-zA-Z/!]/],
   ['thuộc tính', /^---[^\S\n]*$/m],
 ]
-/** The addresses of a note: what stands where a link has it, and each word with `://`. */
-function addressesIn(note: string): string[] {
-  const links = [...note.matchAll(/\]\((.*?)\)(?=[,\s]|$)/gm)].map(([, address]) => address!)
-  const bare = [...note.matchAll(/:\/\/[^\s)]*/g)].map(
-    ({ 0: rest, index }) => (/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + rest,
-  )
-  return [...links, ...bare]
+/** What can stand right after an address and be no part of it: a mark of a sentence or of Markdown, or a footnote. */
+const AFTER = /(?:[.,;:!?…*_~`|"'”’\]]|\[\^\d+\])$/
+/** The most of these that are taken off one address. */
+const MOST_AFTER = 10
+/**
+ * The address that begins at a place of a note, as a reader is given it, and where it ends: at white space, at a `)` that no `(` in it
+ * opened, or at the next `](`. A backslash before a mark is no part of it.
+ */
+function addressAt(note: string, start: number): { address: string; end: number } {
+  let address = ''
+  let open = 0
+  let end = start
+  for (; end < note.length && !/\s/.test(note[end]!) && !note.startsWith('](', end); end++) {
+    if (note[end] === '(') open++
+    else if (note[end] === ')' && open-- === 0) break
+    else if (note[end] === '\\' && /[!-/:-@[-`{-~]/.test(note[end + 1] ?? '') && !note.startsWith('](', end + 1)) end++
+    address += note[end]
+  }
+  return { address, end }
 }
-const isOf = (sources: readonly string[], address: string) => sources.some((one) => one.startsWith(address) || address.startsWith(one))
+/**
+ * The addresses of a note: what stands where a link has it, and each word with `://`. A word is given in the ways it can be
+ * meant: as it stands, and without one more of the marks after it, for an address can end in one.
+ */
+function addressesIn(note: string): string[][] {
+  const found = [...note.matchAll(/\]\(\s*/g)].map(({ 0: begin, index }) => [addressAt(note, index + begin.length).address])
+  let last = 0
+  for (const { index } of note.matchAll(/:\/\//g)) {
+    // One in an address, such as after its `?`, is a part of that.
+    if (index < last) continue
+    const { address, end } = addressAt(note, index)
+    const ways = [(/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + address]
+    while (ways.length <= MOST_AFTER && AFTER.test(ways.at(-1)!)) ways.push(ways.at(-1)!.replace(AFTER, ''))
+    found.push(ways)
+    last = end
+  }
+  return found
+}
+/** Whether an address is one of these, or the page above or below it: whole parts of the path of the same host, and there alone of what follows a `?`. */
+type Cited = (address: string) => boolean
+function citedIn(sources: readonly string[]): Cited {
+  const partsOf = (address: string) => {
+    const url = URL.canParse(address) ? new URL(address) : undefined
+    // A name before the host would make another host look like the one of a claim.
+    if (!url || url.username || url.password) return undefined
+    return { origin: url.origin, path: url.pathname.replace(/\/$/, '').split('/'), rest: url.search + url.hash }
+  }
+  type Parts = NonNullable<ReturnType<typeof partsOf>>
+  const isAbove = (a: Parts, b: Parts) => {
+    if (a.origin !== b.origin || a.path.length > b.path.length || a.path.some((part, n) => part !== b.path[n])) return false
+    return a.rest === '' || (a.path.length === b.path.length && (b.rest === a.rest || ['#', '&'].some((mark) => b.rest.startsWith(a.rest + mark))))
+  }
+  const known = sources.flatMap((one) => partsOf(one) ?? [])
+  return (address) => {
+    if (sources.includes(address)) return true
+    const parts = partsOf(address)
+    return parts !== undefined && known.some((one) => isAbove(one, parts) || isAbove(parts, one))
+  }
+}
 
 /** The note as it may stand on a page: prose, links to pages that a claim cites, and nothing that runs or embeds. */
-function clean(written: string, sources: readonly string[]): string {
+function clean(written: string, sources: readonly string[], isCited: Cited): string {
   const note = written.trim()
   if (note.length >= MOST_NOTE) throw refused(`trang dài hơn ${MOST_NOTE} ký tự cùng phần cách làm và phụ lục`)
   if (!note.startsWith('> [!summary]') || note.length <= 200) throw refused('không đúng dạng ghi chú')
   for (const [what, form] of FORBIDDEN) if (form.test(note)) throw refused(`có phần không cho phép: ${what}`)
-  for (const [n, address] of addressesIn(note).entries())
-    if (!/^https?:\/\//.test(address) || !isOf(sources, address)) throw refused(`địa chỉ không có trong nguồn: địa chỉ thứ ${n + 1}`)
+  // That of a claim can have a `)` in it, where the word ends.
+  for (const [n, ways] of addressesIn(note).entries())
+    if (!/^https?:\/\//.test(ways[0]!) || !(ways.some(isCited) || sources.some((one) => one.startsWith(`${ways[0]})`))))
+      throw refused(`địa chỉ không có trong nguồn: địa chỉ thứ ${n + 1}`)
   const numbers = (form: RegExp) => new Set([...note.matchAll(form)].map(([, n]) => n!))
   const [used, given] = [numbers(/\[\^(\d+)\](?!:)/g), numbers(/^\[\^(\d+)\]:/gm)]
   const odd = [...new Set([...used, ...given])].filter((n) => !used.has(n) || !given.has(n))
@@ -302,10 +360,10 @@ export interface Proposed extends Fields {
 }
 
 /** The insights that say what a figure of theirs was measured on; one that does not is left out. */
-function insightsOf(all: z.infer<typeof answerSchema>['insights'], sources: readonly string[]): Insight[] {
+function insightsOf(all: z.infer<typeof answerSchema>['insights'], isCited: Cited): Insight[] {
   return all.flatMap(({ learned, on: measured, why, do: next, source: address, since }, n) => {
     const source = address.replace(/^http:\/\//, 'https://')
-    if (!isAddress(source) || !isOf(sources, source)) throw refused(`nguồn của insight ${n + 1} không có trong nguồn`)
+    if (!isAddress(source) || !isCited(source)) throw refused(`nguồn của insight ${n + 1} không có trong nguồn`)
     const on = line(measured ?? '').replace(/(?<!\.)\.+$/, '')
     // A figure without what it was measured on reads as if it held everywhere.
     if (NUMBER.test(learned) && [...on].length < 5) return []
@@ -342,15 +400,16 @@ export function reportOf(answer: string, basis: Basis): { note: string; insights
   // One that is far too long already would only get much longer with the whole addresses.
   const shown = (text: string) => (text.length > 2 * MOST_NOTE ? text : basis.hidden.reduce((all, [source, told]) => all.replaceAll(told, () => source), text))
   const body = shown(written)
+  const isCited = citedIn(basis.sources)
   // The parts of this program go in before the note is checked as a whole.
   const told = body.replace(FINDINGS, () => `\n${basis.method}\n${FINDINGS}`)
   const at = footnote.exec(told)!.index
-  const note = clean(`${told.slice(0, at)}${appendixOf(basis, FILLED - told.length)}\n\n${told.slice(at)}`, basis.sources)
+  const note = clean(`${told.slice(0, at)}${appendixOf(basis, FILLED - told.length)}\n\n${told.slice(at)}`, basis.sources, isCited)
   return {
     note,
     insights: insightsOf(
       got.insights.map((one) => ({ ...one, source: shown(one.source) })),
-      basis.sources,
+      isCited,
     ),
     outcomes: outcomesOf(got.outcomes, basis.points),
   }
